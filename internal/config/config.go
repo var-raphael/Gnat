@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -15,6 +16,8 @@ type ServerConfig struct {
 type DatabaseConfig struct {
 	Driver   string // sqlite, postgres, mysql
 	Path     string // used for sqlite
+	URL      string // postgres connection string, replaces the fields below when set
+	MaxConns int    // 0 means no limit
 	Host     string
 	Port     int
 	User     string
@@ -89,6 +92,8 @@ func Load() (*Config, error) {
 			Password: envString("GNAT_DB_PASSWORD", ""),
 			DBName:   envString("GNAT_DB_NAME", ""),
 			SSLMode:  envString("GNAT_DB_SSLMODE", "disable"),
+			URL:      os.Getenv("GNAT_DB_URL"),
+			MaxConns: envInt("GNAT_DB_MAX_CONNS", 0),
 		},
 		Retention: RetentionConfig{
 			RawEventsDays: envInt("GNAT_RETENTION_RAW_EVENTS_DAYS", 0),
@@ -101,6 +106,10 @@ func Load() (*Config, error) {
 		DashboardPassword: os.Getenv("GNAT_DASHBOARD_PASSWORD"),
 		Sites:             parseSites(os.Getenv("GNAT_SITES")),
 		aiAPIKey:          os.Getenv("GNAT_AI_API_KEY"),
+	}
+
+	if cfg.Database.URL != "" && os.Getenv("GNAT_DB_DRIVER") == "" {
+		cfg.Database.Driver = "postgres"
 	}
 
 	if err := cfg.validate(); err != nil {
@@ -164,17 +173,51 @@ func (c *Config) validate() error {
 		return fmt.Errorf("GNAT_SITES must be set to at least one domain (comma-separated for more), e.g. GNAT_SITES=example.com")
 	}
 
+	if c.Database.MaxConns < 0 {
+		return fmt.Errorf("GNAT_DB_MAX_CONNS must be 0 or greater")
+	}
+
 	switch c.Database.Driver {
 	case "sqlite":
 		// path has a default, nothing further required
-	case "postgres", "mysql":
+	case "postgres":
+		if c.Database.URL != "" {
+			if err := validatePostgresURL(c.Database.URL); err != nil {
+				return err
+			}
+		} else if c.Database.Host == "" || c.Database.User == "" || c.Database.DBName == "" {
+			return fmt.Errorf("postgres requires GNAT_DB_URL, or GNAT_DB_HOST, GNAT_DB_USER, and GNAT_DB_NAME")
+		}
+	case "mysql":
+		if c.Database.URL != "" {
+			return fmt.Errorf("GNAT_DB_URL only supports postgres")
+		}
 		if c.Database.Host == "" || c.Database.User == "" || c.Database.DBName == "" {
-			return fmt.Errorf("%s requires GNAT_DB_HOST, GNAT_DB_USER, and GNAT_DB_NAME", c.Database.Driver)
+			return fmt.Errorf("mysql requires GNAT_DB_HOST, GNAT_DB_USER, and GNAT_DB_NAME")
 		}
 	default:
 		return fmt.Errorf("unsupported GNAT_DB_DRIVER: %s", c.Database.Driver)
 	}
 
+	return nil
+}
+
+// validatePostgresURL never echoes the URL or the parser error back,
+// because both would put the password in the logs.
+func validatePostgresURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("GNAT_DB_URL is not a valid URL (special characters in the password must be percent-encoded)")
+	}
+	if u.Scheme != "postgres" && u.Scheme != "postgresql" {
+		return fmt.Errorf("GNAT_DB_URL must start with postgres:// or postgresql://")
+	}
+	if u.Hostname() == "" {
+		return fmt.Errorf("GNAT_DB_URL is missing a host")
+	}
+	if strings.Trim(u.Path, "/") == "" {
+		return fmt.Errorf("GNAT_DB_URL is missing a database name")
+	}
 	return nil
 }
 

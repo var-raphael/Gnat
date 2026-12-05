@@ -13,12 +13,31 @@ import (
 )
 
 func Open(cfg config.DatabaseConfig) (*gorm.DB, error) {
+	db, err := open(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.MaxConns > 0 {
+		sqlDB, err := db.DB()
+		if err != nil {
+			return nil, err
+		}
+		sqlDB.SetMaxOpenConns(cfg.MaxConns)
+		sqlDB.SetMaxIdleConns(cfg.MaxConns)
+	}
+	return db, nil
+}
+
+func open(cfg config.DatabaseConfig) (*gorm.DB, error) {
 	switch cfg.Driver {
 	case "sqlite":
 		return gorm.Open(sqlite.Open(cfg.Path), &gorm.Config{})
 
 	case "postgres":
-		dsn := postgresDSN(cfg)
+		dsn := cfg.URL
+		if dsn == "" {
+			dsn = postgresDSN(cfg)
+		}
 		return gorm.Open(postgres.Open(dsn), &gorm.Config{})
 
 	case "mysql":
