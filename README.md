@@ -62,11 +62,10 @@ Either path produces the same single `gnat` binary. The dashboard's HTML, CSS, a
 Gnat is configured entirely through environment variables, no config file. Create a `.env` file next to the binary, it is loaded automatically on startup:
 
 ```bash
-# --- Database (sqlite is the default, zero setup required) ---
-GNAT_DB_DRIVER=sqlite
-GNAT_DB_PATH=./analytics.db
+# --- Database: SQLite is the default and needs no settings at all ---
+# GNAT_DB_PATH=./analytics.db
 
-# --- Or use Postgres with a single connection string (see Configuration) ---
+# --- To use Postgres instead, set only this line and nothing else ---
 # GNAT_DB_URL=postgres://user:pass@host/db?sslmode=require
 
 # --- Required secrets, generate your own random values for these ---
@@ -171,15 +170,32 @@ Every setting is an environment variable. There is no YAML or JSON config file, 
 | `GNAT_DASHBOARD_PASSWORD` | required | Gates the dashboard and all `/api/stats` and `/api/export` endpoints |
 | `GNAT_SITES` | required | The single domain this instance tracks. Multi-site is planned but not yet supported |
 
-### Using a Postgres connection string
+### Choosing a database
 
-Set `GNAT_DB_URL` and nothing else is needed for the database:
+Pick one. You never need to set `GNAT_DB_DRIVER` for SQLite or Postgres.
+
+| I want | Set | Notes |
+|---|---|---|
+| SQLite | nothing | The default. Data is stored in `./analytics.db`, change it with `GNAT_DB_PATH` |
+| Postgres | `GNAT_DB_URL` | Gnat switches to Postgres on its own |
+| MySQL | `GNAT_DB_DRIVER=mysql`, plus `GNAT_DB_HOST`, `GNAT_DB_USER`, `GNAT_DB_PASSWORD` and `GNAT_DB_NAME` | |
+
+#### Postgres with a connection string
 
 ```bash
 GNAT_DB_URL=postgres://user:pass@host/db?sslmode=require
 ```
 
-Both `postgres://` and `postgresql://` work, and query options such as `sslmode` are passed to the driver as written. If `GNAT_DB_URL` is set, it takes priority over the separate `GNAT_DB_HOST`-style variables, which keep working when it is not. Special characters in the password (`@`, `/`, `#`, `%`) must be percent-encoded in the URL, for example `@` becomes `%40`. Gnat reports a malformed URL at startup without printing it, so the password does not end up in your logs. `GNAT_DB_URL` supports Postgres only, and Gnat does not read `DATABASE_URL`, so a platform that injects it never switches your database by surprise.
+- Both `postgres://` and `postgresql://` work, and options such as `sslmode` are passed to the driver as written.
+- If you also set `GNAT_DB_DRIVER`, it must be `postgres`. Leave a leftover `GNAT_DB_DRIVER=sqlite` line out of your `.env`, or Gnat will use SQLite and ignore the URL.
+- The URL takes priority over the separate `GNAT_DB_HOST`, `GNAT_DB_USER` and similar variables, which still work when no URL is set.
+- Special characters in the password (`@`, `/`, `#`, `%`) must be percent-encoded, for example `@` becomes `%40`.
+- A malformed URL stops startup with an error that does not print the URL, so the password stays out of your logs.
+- Gnat does not read `DATABASE_URL`, so a platform that injects it never changes your database by surprise.
+
+#### Hosted Postgres such as Neon
+
+Use the direct connection string, the one without `-pooler` in the host name. Gnat creates its tables on startup, which needs a direct connection. On a small plan, also set `GNAT_DB_MAX_CONNS=20` so Gnat never uses up your connection limit.
 
 `GNAT_API_KEY` protects the ingest endpoint only. `GNAT_DASHBOARD_PASSWORD` protects everything else, including reads. They are deliberately independent so rotating one never affects the other.
 
