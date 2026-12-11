@@ -286,7 +286,7 @@
 					<p class="gnat-empty">No data yet</p>
 				</template>
 				<template x-for="row in topPages.slice(0, 5)" :key="row.label">
-					<div class="breakdown-row">
+					<div class="breakdown-row breakdown-row-clickable" @click="openDetail('path', row.label)">
 						<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
 						<span class="breakdown-row-label" x-text="row.label"></span>
 						<span class="breakdown-row-count" x-text="row.count"></span>
@@ -304,7 +304,7 @@
 					<p class="gnat-empty">No data yet</p>
 				</template>
 				<template x-for="row in topReferrers.slice(0, 5)" :key="row.label">
-					<div class="breakdown-row">
+					<div class="breakdown-row breakdown-row-clickable" @click="openDetail('referrer', row.label)">
 						<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
 						<span class="breakdown-row-icon" :class="{ 'brand-badge-wrap': referrerIsBadge(row) }"><i :class="[referrerIcon(row), { 'brand-badge': referrerIsBadge(row) }]" :style="referrerIsBadge(row) ? '' : `color: ${referrerColor(row)}`"></i></span>
 						<span class="breakdown-row-label" x-text="row.label"></span>
@@ -346,7 +346,7 @@
 					<p class="gnat-empty">No data yet</p>
 				</template>
 				<template x-for="row in devices.slice(0, 5)" :key="row.type">
-					<div class="breakdown-row">
+					<div class="breakdown-row breakdown-row-clickable" @click="openDetail('device', row.type)">
 						<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
 						<span class="breakdown-row-icon"><i :class="deviceIcon(row.type)" :style="`color: ${deviceColor(row.type)}`"></i></span>
 						<span class="breakdown-row-label" x-text="row.type || 'Unknown'"></span>
@@ -365,7 +365,7 @@
 					<p class="gnat-empty">No data yet</p>
 				</template>
 				<template x-for="row in browsers.slice(0, 5)" :key="row.name">
-					<div class="breakdown-row">
+					<div class="breakdown-row breakdown-row-clickable" @click="openDetail('browser', row.name)">
 						<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
 						<span class="breakdown-row-icon"><i :class="browserIcon(row.name)" :style="`color: ${browserColor(row.name)}`"></i></span>
 						<span class="breakdown-row-label" x-text="row.name"></span>
@@ -384,7 +384,7 @@
 					<p class="gnat-empty">No data yet</p>
 				</template>
 				<template x-for="row in os.slice(0, 5)" :key="row.name">
-					<div class="breakdown-row">
+					<div class="breakdown-row breakdown-row-clickable" @click="openDetail('os', row.name)">
 						<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
 						<span class="breakdown-row-icon"><i :class="osIcon(row.name)" :style="`color: ${osColor(row.name)}`"></i></span>
 						<span class="breakdown-row-label" x-text="row.name"></span>
@@ -740,8 +740,8 @@ and top referrers for the last 7 days."</code></pre>
 				<template x-for="row in modalRows" :key="row.code || row.label || row.type || row.name">
 					<div
 						class="breakdown-row"
-						:class="(modalKind === 'events' || modalKind === 'countries') && 'breakdown-row-clickable'"
-						@click="modalKind === 'events' ? openEventDetailFromModal(row) : (modalKind === 'countries' ? openCountryDetailFromModal(row) : null)"
+						:class="'breakdown-row-clickable'"
+						@click="openModalRow(row)"
 					>
 						<template x-if="modalKind === 'countries'">
 							<span class="breakdown-row-icon flag-icon">
@@ -918,15 +918,12 @@ and top referrers for the last 7 days."</code></pre>
 		</div>
 	</div>
 
-	<!-- country drill-down: time, devices, browsers, os, pages for one country -->
-	<div class="modal-backdrop" x-show="countryDetailOpen" x-cloak @click.self="closeCountryDetail()" @keydown.escape.window="closeCountryDetail()">
-		<div class="modal-panel" x-show="countryDetailOpen" x-transition>
+	<!-- drill-down: any combination of page / country / referrer / device / browser / os / event -->
+	<div class="modal-backdrop" x-show="detailOpen" x-cloak @click.self="closeDetail()" @keydown.escape.window="closeDetail()">
+		<div class="modal-panel detail-panel" x-show="detailOpen" x-transition>
 			<div class="modal-head">
-				<span class="modal-title">
-					<span x-show="countryDetail" x-text="(countryInfo[countryDetail?.country] && countryInfo[countryDetail?.country].name) || countryDetail?.country"></span>
-					<span x-show="!countryDetail && countryDetailLoading">Loading…</span>
-				</span>
-				<button class="modal-close" @click="closeCountryDetail()" aria-label="Close">
+				<span class="modal-title">Drill-down</span>
+				<button class="modal-close" @click="closeDetail()" aria-label="Close">
 					<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 						<line x1="18" y1="6" x2="6" y2="18"/>
 						<line x1="6" y1="6" x2="18" y2="18"/>
@@ -934,112 +931,118 @@ and top referrers for the last 7 days."</code></pre>
 				</button>
 			</div>
 			<div class="modal-body">
-				<template x-if="countryDetailLoading">
+				<!-- active filters: click × to drop one -->
+				<div class="detail-chips">
+					<template x-for="chip in detailFilterEntries()" :key="chip.dim">
+						<span class="detail-chip">
+							<span class="detail-chip-dim" x-text="detailDimLabel(chip.dim)"></span>
+							<span class="detail-chip-value" x-text="chip.label"></span>
+							<button class="detail-chip-x" @click="removeDetailFilter(chip.dim)" :aria-label="'Remove ' + detailDimLabel(chip.dim) + ' filter'">×</button>
+						</span>
+					</template>
+				</div>
+
+				<template x-if="detailLoading && !detail">
 					<p class="gnat-empty">Loading…</p>
 				</template>
 
-				<template x-if="!countryDetailLoading && countryDetail">
-					<div>
-						<!-- time -->
-						<div class="event-detail-property">
-							<h3 class="event-detail-property-name">Visit Times</h3>
-							<template x-if="!countryDetail.time || countryDetail.time.length === 0">
-								<p class="gnat-empty">No visits recorded for this country in range</p>
-							</template>
-							<template x-for="(point, idx) in (countryDetail.time || [])" :key="point.label + idx">
-								<div class="breakdown-row">
-									<span class="breakdown-row-icon"><i class="fa-solid fa-clock" style="color:#5aa9a3"></i></span>
-									<span class="breakdown-row-label" x-text="point.label"></span>
-								</div>
-							</template>
+				<template x-if="detail">
+					<div :style="detailLoading ? 'opacity:.55' : ''">
+						<!-- headline numbers -->
+						<div class="detail-stats">
+							<div class="detail-stat"><span class="detail-stat-num" x-text="detail.visitors"></span><span class="detail-stat-label">Visitors</span></div>
+							<div class="detail-stat"><span class="detail-stat-num" x-text="detail.views"></span><span class="detail-stat-label">Views</span></div>
+							<div class="detail-stat"><span class="detail-stat-num" x-text="formatAvgDuration(detail.avg_seconds)"></span><span class="detail-stat-label">Avg time</span></div>
+							<div class="detail-stat"><span class="detail-stat-num" x-text="detail.event_count"></span><span class="detail-stat-label">Events</span></div>
 						</div>
 
-						<!-- devices -->
-						<div class="event-detail-property">
-							<h3 class="event-detail-property-name">Devices</h3>
-							<template x-if="!countryDetail.devices || countryDetail.devices.length === 0">
-								<p class="gnat-empty">No data</p>
-							</template>
-							<template x-for="row in countryDetail.devices || []" :key="row.value">
-								<div class="breakdown-row">
-									<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
-									<span class="breakdown-row-icon"><i :class="deviceIcon(row.value)" :style="`color: ${deviceColor(row.value)}`"></i></span>
-									<span class="breakdown-row-label" x-text="row.value"></span>
-									<span class="breakdown-row-count" x-text="row.count"></span>
-								</div>
-							</template>
-						</div>
+						<template x-if="detail.views === 0">
+							<p class="gnat-empty">No visits match these filters in the selected range</p>
+						</template>
 
-						<!-- browsers -->
-						<div class="event-detail-property">
-							<h3 class="event-detail-property-name">Browsers</h3>
-							<template x-if="!countryDetail.browsers || countryDetail.browsers.length === 0">
-								<p class="gnat-empty">No data</p>
-							</template>
-							<template x-for="row in countryDetail.browsers || []" :key="row.value">
-								<div class="breakdown-row">
-									<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
-									<span class="breakdown-row-icon"><i :class="browserIcon(row.value)" :style="`color: ${browserColor(row.value)}`"></i></span>
-									<span class="breakdown-row-label" x-text="row.value"></span>
-									<span class="breakdown-row-count" x-text="row.count"></span>
-								</div>
-							</template>
-						</div>
-
-						<!-- os -->
-						<div class="event-detail-property">
-							<h3 class="event-detail-property-name">Operating Systems</h3>
-							<template x-if="!countryDetail.os || countryDetail.os.length === 0">
-								<p class="gnat-empty">No data</p>
-							</template>
-							<template x-for="row in countryDetail.os || []" :key="row.value">
-								<div class="breakdown-row">
-									<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
-									<span class="breakdown-row-icon"><i :class="osIcon(row.value)" :style="`color: ${osColor(row.value)}`"></i></span>
-									<span class="breakdown-row-label" x-text="row.value"></span>
-									<span class="breakdown-row-count" x-text="row.count"></span>
-								</div>
-							</template>
-						</div>
-
-						<!-- pages + individual visit durations -->
-						<div class="event-detail-property">
-							<h3 class="event-detail-property-name">Pages Visited</h3>
-							<template x-if="!countryDetail.pages || countryDetail.pages.length === 0">
-								<p class="gnat-empty">No page data</p>
-							</template>
-							<template x-for="page in toBreakdownRows(countryDetail.pages || [], 'path', 'views')" :key="page.path">
-								<div class="page-row-wrap">
-									<div class="breakdown-row breakdown-row-clickable" @click="toggleCountryPage(page.path)">
-										<div class="breakdown-row-bar" :style="`width: ${page.pct}%`"></div>
-										<span class="breakdown-row-label" x-text="page.path"></span>
-										<span class="breakdown-row-count" x-text="page.views + ' views'"></span>
-										<i class="fa-solid fa-chevron-right event-row-chevron" :style="expandedCountryPage === page.path ? 'transform: rotate(90deg)' : ''"></i>
+						<!-- value/count breakdowns: countries, referrers, devices, browsers, OS -->
+						<template x-for="section in detailSections" :key="section.dim">
+							<div class="event-detail-property" x-show="section.rows.length > 0">
+								<h3 class="event-detail-property-name" x-text="section.title"></h3>
+								<template x-for="row in section.rows" :key="section.dim + row.value">
+									<div class="breakdown-row breakdown-row-clickable" @click="drillDetail(section.dim, row.value)">
+										<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
+										<template x-if="section.dim === 'country'">
+											<span class="breakdown-row-icon flag-icon">
+												<img :src="countryFlagUrl(row.value)" :alt="row.value" class="flag-img" loading="lazy" @error="$el.style.display='none'; $el.nextElementSibling.style.display='inline'" />
+												<span class="flag-emoji-fallback" x-text="countryFlagEmoji(row.value)" style="display:none;"></span>
+											</span>
+										</template>
+										<template x-if="section.dim !== 'country'">
+											<span class="breakdown-row-icon"><i :class="detailRowIcon(section.dim, row.value).cls" :style="`color: ${detailRowIcon(section.dim, row.value).color}`"></i></span>
+										</template>
+										<span class="breakdown-row-label" x-text="detailFilterLabel(section.dim, row.value)"></span>
+										<span class="breakdown-row-count" x-text="row.count"></span>
 									</div>
-									<template x-if="expandedCountryPage === page.path">
-										<div class="page-time-detail">
-											<template x-if="page.visits && page.visits.length > 0">
-												<template x-for="(visit, vIdx) in page.visits" :key="page.path + '-' + vIdx">
-													<div class="page-visit-row">
-														<span class="page-visit-time" x-text="visit.timestamp"></span>
-														<span class="page-visit-duration" x-text="formatShortDuration(visit.timespent_seconds)"></span>
-													</div>
-												</template>
-											</template>
-											<template x-if="!page.visits || page.visits.length === 0">
-												<span class="gnat-empty" style="padding:0;">No time-on-page data recorded for this page yet</span>
-											</template>
-										</div>
-									</template>
+								</template>
+							</div>
+						</template>
+
+						<!-- pages -->
+						<div class="event-detail-property" x-show="detail.pages && detail.pages.length > 0">
+							<h3 class="event-detail-property-name">Pages</h3>
+							<template x-for="page in toBreakdownRows(detail.pages || [], 'path', 'views')" :key="page.path">
+								<div class="breakdown-row breakdown-row-clickable" @click="drillDetail('path', page.path)">
+									<div class="breakdown-row-bar" :style="`width: ${page.pct}%`"></div>
+									<span class="breakdown-row-label" x-text="page.path"></span>
+									<span class="detail-row-meta" x-text="formatAvgDuration(page.avg_seconds)"></span>
+									<span class="breakdown-row-count" x-text="page.views + ' views'"></span>
+								</div>
+							</template>
+						</div>
+
+						<!-- custom events -->
+						<div class="event-detail-property" x-show="detail.events && detail.events.length > 0">
+							<h3 class="event-detail-property-name">Custom Events</h3>
+							<template x-for="ev in toBreakdownRows(detail.events || [], 'name', 'count')" :key="ev.name">
+								<div class="breakdown-row breakdown-row-clickable" @click="drillDetail('event', ev.name)">
+									<div class="breakdown-row-bar" :style="`width: ${ev.pct}%`"></div>
+									<span class="breakdown-row-icon"><i class="fa-solid fa-diamond" style="color:#f472b6"></i></span>
+									<span class="breakdown-row-label" x-text="ev.name"></span>
+									<span class="detail-row-meta" x-text="ev.visitors + (ev.visitors === 1 ? ' visitor' : ' visitors')"></span>
+									<span class="breakdown-row-count" x-text="ev.count"></span>
+								</div>
+							</template>
+						</div>
+
+						<!-- individual visits: time, duration, referrer, device, browser -->
+						<div class="event-detail-property" x-show="detail.visits && detail.visits.length > 0">
+							<h3 class="event-detail-property-name">Recent Visits</h3>
+							<template x-for="(visit, vIdx) in detail.visits || []" :key="visit.distinct_id + visit.timestamp + vIdx">
+								<div class="detail-visit">
+									<div class="detail-visit-top">
+										<span class="detail-visit-time" x-text="visit.timestamp"></span>
+										<span class="detail-visit-duration" x-text="formatShortDuration(visit.timespent_seconds)"></span>
+									</div>
+									<div class="detail-visit-path" x-text="visit.path"></div>
+									<div class="detail-visit-meta">
+										<span x-text="detailFilterLabel('country', visit.country) || 'Unknown'"></span>
+										<span>·</span>
+										<span x-text="visit.referrer"></span>
+										<span>·</span>
+										<span x-text="visit.device || 'unknown'"></span>
+										<span>·</span>
+										<span x-text="visit.browser || 'unknown'"></span>
+										<span>·</span>
+										<span x-text="visit.os || 'unknown'"></span>
+									</div>
 								</div>
 							</template>
 						</div>
 					</div>
 				</template>
+
+				<template x-if="!detailLoading && !detail">
+					<p class="gnat-empty">Couldn’t load this drill-down</p>
+				</template>
 			</div>
 		</div>
 	</div>
-
 	</div>
 
 	<div class="modal-backdrop" x-show="funnelManagerOpen" x-cloak @click.self="closeFunnelManager()" @keydown.escape.window="closeFunnelManager()">

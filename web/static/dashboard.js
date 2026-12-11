@@ -90,10 +90,12 @@ function gnatDashboard() {
 		eventDetailOpen: false,
 		eventDetail: null, // the customEvents row (with .properties) currently shown
 
-		countryDetailOpen: false,
-		countryDetailLoading: false,
-		countryDetail: null, // CountryDetail payload from /api/stats/country-detail, or null while loading/closed
-		expandedCountryPage: null, // path of the page whose time-on-page detail is expanded, or null
+		// generic drill-down (page / country / referrer / device / browser / os / event)
+		detailOpen: false,
+		detailLoading: false,
+		detail: null, // payload from /api/stats/detail, or null while loading/closed
+		detailFilters: {}, // active filters, e.g. { path: "/blog/x", country: "NG" }
+		_detailReq: 0, // guards against out-of-order responses
 
 		// export
 		exportFormat: "csv", // "csv" | "json" | "jsonl"
@@ -1427,55 +1429,159 @@ and top referrers for the last 7 days."`,
 			this.eventDetailOpen = false;
 		},
 
-		// ---- country drill-down ------------------------------------------
+		// ---- drill-down -------------------------------------------------
+		//
+		// One modal for every dimension. Opening it from a page, country,
+		// referrer, device, browser or OS row starts a filter set with that
+		// single filter; clicking any row inside the modal adds another
+		// filter and re-queries, so the views compose (a blog post, then a
+		// country within it, then a referrer within that). The chips at the
+		// top remove filters one at a time.
 
-		// Opens the country detail modal and fetches its data fresh —
-		// unlike event detail (whose data already sits in customEvents),
-		// this is a new query scoped by country + the current date range,
-		// so there's nothing to show until the fetch resolves.
-		async openCountryDetail(row) {
-			const code = row.code || row.value;
-			if (!code) return;
-
-			this.countryDetail = null;
-			this.countryDetailLoading = true;
-			this.countryDetailOpen = true;
-			this.expandedCountryPage = null;
-
-			const data = await this.fetchJSON(
-				`/api/stats/country-detail?country=${encodeURIComponent(code)}&${this.dateRangeParams()}`
-			);
-
-			// The person may have closed the modal (or opened a different
-			// country) before this resolved — don't clobber whatever's
-			// current with a stale response.
-			if (!this.countryDetailOpen) return;
-
-			this.countryDetail = data;
-			this.countryDetailLoading = false;
+		async openDetail(dimension, value) {
+			if (!dimension || value === undefined || value === null || value === "") return;
+			this.detail = null;
+			this.detailFilters = { [dimension]: value };
+			this.detailOpen = true;
+			await this.loadDetail();
 		},
 
-		// Same drill-down, but entered from inside the shared "View All"
-		// modal rather than the main Overview list — see
-		// openEventDetailFromModal's comment for why the outer modal
-		// closes first.
+		async drillDetail(dimension, value) {
+			if (!dimension || !value) return;
+			this.detailFilters = { ...this.detailFilters, [dimension]: value };
+			await this.loadDetail();
+		},
+
+		async removeDetailFilter(dimension) {
+			const next = { ...this.detailFilters };
+			delete next[dimension];
+			this.detailFilters = next;
+			if (Object.keys(next).length === 0) {
+				this.closeDetail();
+				return;
+			}
+			await this.loadDetail();
+		},
+
+		async loadDetail() {
+			const req = ++this._detailReq;
+			this.detailLoading = true;
+			const qs = Object.entries(this.detailFilters)
+				.map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+				.join("&");
+			const data = await this.fetchJSON(`/api/stats/detail?${qs}&${this.dateRangeParams()}`);
+			// A newer request (or closing the modal) supersedes this one.
+			if (req !== this._detailReq || !this.detailOpen) return;
+			this.detail = data;
+			this.detailLoading = false;
+		},
+
+		closeDetail() {
+			this._detailReq++;
+			this.detailOpen = false;
+			this.detail = null;
+			this.detailFilters = {};
+			this.detailLoading = false;
+		},
+
+		detailFilterEntries() {
+			return Object.entries(this.detailFilters).map(([dim, value]) => ({
+				dim,
+				value,
+				label: this.detailFilterLabel(dim, value),
+			}));
+		},
+
+		detailFilterLabel(dim, value) {
+			if (dim === "country") {
+				const info = this.countryInfo[value];
+				return (info && info.name) || value;
+			}
+			return value;
+		},
+
+		detailDimLabel(dim) {
+			return (
+				{
+					path: "Page",
+					country: "Country",
+					referrer: "Referrer",
+					device: "Device",
+					browser: "Browser",
+					os: "OS",
+					event: "Event",
+				}[dim] || dim
+			);
+		},
+
+		// The sections of the modal that are plain value/count breakdowns.
+		// Each carries the filter dimension its rows drill into.
+		get detailSections() {
+			const d = this.detail;
+			if (!d) return [];
+			return [
+				{ dim: "country", title: "Countries", rows: d.countries || [] },
+				{ dim: "referrer", title: "Referrers", rows: d.referrers || [] },
+				{ dim: "device", title: "Devices", rows: d.devices || [] },
+				{ dim: "browser", title: "Browsers", rows: d.browsers || [] },
+				{ dim: "os", title: "Operating Systems", rows: d.os || [] },
+			];
+		},
+
+		detailRowIcon(dim, value) {
+			switch (dim) {
+				case "device":
+					return { cls: this.deviceIcon(value), color: this.deviceColor(value) };
+				case "browser":
+					return { cls: this.browserIcon(value), color: this.browserColor(value) };
+				case "os":
+					return { cls: this.osIcon(value), color: this.osColor(value) };
+				case "referrer": {
+					const row = { label: value };
+					return { cls: this.referrerIcon(row), color: this.referrerColor(row) };
+				}
+				default:
+					return { cls: "fa-solid fa-circle", color: "#5aa9a3" };
+			}
+		},
+
+		formatAvgDuration(seconds) {
+			if (!seconds || seconds <= 0) return "—";
+			const s = Math.round(seconds);
+			if (s < 60) return `${s}s`;
+			return `${Math.floor(s / 60)}m ${s % 60}s`;
+		},
+
+		// Row clicks on the main cards and in the "View All" modal.
+		openCountryDetail(row) {
+			this.openDetail("country", row.code || row.value);
+		},
+
 		openCountryDetailFromModal(row) {
 			this.closeModal();
 			this.openCountryDetail(row);
 		},
 
-		closeCountryDetail() {
-			this.countryDetailOpen = false;
-			this.countryDetail = null;
-			this.countryDetailLoading = false;
-			this.expandedCountryPage = null;
-		},
-
-		// Toggles the time-on-page detail row for one page in the country
-		// modal's Pages Visited list — only one open at a time, click
-		// again (or click a different page) to switch/collapse.
-		toggleCountryPage(path) {
-			this.expandedCountryPage = this.expandedCountryPage === path ? null : path;
+		// Which dimension each "View All" list drills into, and where
+		// that dimension's value lives on a row. Events keep their own
+		// property modal; they're reachable inside the drill-down too.
+		openModalRow(row) {
+			if (this.modalKind === "events") {
+				this.openEventDetailFromModal(row);
+				return;
+			}
+			const map = {
+				pages: ["path", row.label],
+				referrers: ["referrer", row.label],
+				countries: ["country", row.code],
+				devices: ["device", row.type],
+				browsers: ["browser", row.name],
+				os: ["os", row.name],
+			};
+			const hit = map[this.modalKind];
+			if (!hit) return;
+			this.closeModal();
+			this.openDetail(hit[0], hit[1]);
 		},
 
 		// Converts one property's raw breakdown ([{value,count}, ...]) into

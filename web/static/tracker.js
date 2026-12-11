@@ -247,7 +247,18 @@
 				console.warn("gnat: track() requires an event name");
 				return;
 			}
-			send(eventName, properties);
+			// Tag every custom event with the page it fired on, so the
+			// dashboard's drill-down can attribute events to a specific
+			// page. A caller-supplied "path" property wins.
+			var props = { path: currentPath };
+			if (properties) {
+				for (var k in properties) {
+					if (Object.prototype.hasOwnProperty.call(properties, k)) {
+						props[k] = properties[k];
+					}
+				}
+			}
+			send(eventName, props);
 		}
 	};
 })();

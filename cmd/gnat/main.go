@@ -79,6 +79,7 @@ func main() {
 	mux.HandleFunc("/api/stats/retention", dashAuth.RequireSession(query.RetentionHandler(db)))
 	mux.HandleFunc("/api/stats/countries", dashAuth.RequireSession(query.CountriesHandler(db)))
 	mux.HandleFunc("/api/stats/country-detail", dashAuth.RequireSession(query.CountryDetailHandler(db)))
+	mux.HandleFunc("/api/stats/detail", dashAuth.RequireSession(query.DetailHandler(db)))
 	mux.HandleFunc("/api/stats/devices", dashAuth.RequireSession(query.DevicesHandler(db)))
 	mux.HandleFunc("/api/stats/browsers", dashAuth.RequireSession(query.BrowsersHandler(db)))
 	mux.HandleFunc("/api/stats/os", dashAuth.RequireSession(query.OSHandler(db)))
