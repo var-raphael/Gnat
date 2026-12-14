@@ -27,19 +27,51 @@ const maxDetailVisits = 200
 // then a referrer inside that, and each click just adds one more
 // filter to the same query.
 type DetailFilters struct {
-	Path     string `json:"path,omitempty"`
-	Country  string `json:"country,omitempty"`
-	Referrer string `json:"referrer,omitempty"`
-	Device   string `json:"device,omitempty"`
-	Browser  string `json:"browser,omitempty"`
-	OS       string `json:"os,omitempty"`
-	// Event narrows to visitors who fired this custom event.
-	Event string `json:"event,omitempty"`
+	Path     []string `json:"path,omitempty"`
+	Country  []string `json:"country,omitempty"`
+	Referrer []string `json:"referrer,omitempty"`
+	Device   []string `json:"device,omitempty"`
+	Browser  []string `json:"browser,omitempty"`
+	OS       []string `json:"os,omitempty"`
+	// Event narrows to visitors who fired any of these custom events.
+	Event []string `json:"event,omitempty"`
 }
 
 func (f DetailFilters) any() bool {
-	return f.Path != "" || f.Country != "" || f.Referrer != "" ||
-		f.Device != "" || f.Browser != "" || f.OS != "" || f.Event != ""
+	return len(f.Path) > 0 || len(f.Country) > 0 || len(f.Referrer) > 0 ||
+		len(f.Device) > 0 || len(f.Browser) > 0 || len(f.OS) > 0 || len(f.Event) > 0
+}
+
+const maxFilterValues = 50
+
+// cleanValues trims, de-duplicates and bounds a list of filter values.
+func cleanValues(vs []string) []string {
+	out := make([]string, 0, len(vs))
+	seen := make(map[string]struct{}, len(vs))
+	for _, v := range vs {
+		v = strings.TrimSpace(v)
+		if v == "" || len(v) > 1024 {
+			continue
+		}
+		if _, dup := seen[v]; dup {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+		if len(out) >= maxFilterValues {
+			break
+		}
+	}
+	return out
+}
+
+func containsString(vs []string, s string) bool {
+	for _, v := range vs {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }
 
 // DetailBucket is one value of a dimension with its unique-visitor
@@ -80,6 +112,14 @@ type DetailVisit struct {
 	TimespentSecs float64 `json:"timespent_seconds"`
 }
 
+// DetailPoint is one bucket of the filtered traffic timeline: hourly
+// when the range is two days or shorter, daily otherwise.
+type DetailPoint struct {
+	Label    string `json:"label"`
+	Views    int64  `json:"views"`
+	Visitors int64  `json:"visitors"`
+}
+
 // Detail is the full drill-down payload for one filter combination.
 type Detail struct {
 	Filters    DetailFilters  `json:"filters"`
@@ -87,6 +127,7 @@ type Detail struct {
 	Views      int64          `json:"views"`
 	AvgSecs    float64        `json:"avg_seconds"`
 	EventCount int64          `json:"event_count"`
+	Timeline   []DetailPoint  `json:"timeline"`
 	Countries  []DetailBucket `json:"countries"`
 	Referrers  []DetailBucket `json:"referrers"`
 	Devices    []DetailBucket `json:"devices"`
@@ -102,6 +143,11 @@ type Detail struct {
 // Every filter is optional and they combine with AND.
 func DetailHandler(db *gorm.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		db, siteOK := siteScoped(db, w, r)
+		if !siteOK {
+			return
+		}
+
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -114,14 +160,16 @@ func DetailHandler(db *gorm.DB) http.HandlerFunc {
 		}
 
 		q := r.URL.Query()
+		// Each filter may be repeated (country=NG&country=GH) to match
+		// any of several values; different filters combine with AND.
 		f := DetailFilters{
-			Path:     strings.TrimSpace(q.Get("path")),
-			Country:  strings.TrimSpace(q.Get("country")),
-			Referrer: strings.TrimSpace(q.Get("referrer")),
-			Device:   strings.TrimSpace(q.Get("device")),
-			Browser:  strings.TrimSpace(q.Get("browser")),
-			OS:       strings.TrimSpace(q.Get("os")),
-			Event:    strings.TrimSpace(q.Get("event")),
+			Path:     cleanValues(q["path"]),
+			Country:  cleanValues(q["country"]),
+			Referrer: cleanValues(q["referrer"]),
+			Device:   cleanValues(q["device"]),
+			Browser:  cleanValues(q["browser"]),
+			OS:       cleanValues(q["os"]),
+			Event:    cleanValues(q["event"]),
 		}
 
 		result, err := GetDetail(db, from, to, f)
@@ -141,22 +189,46 @@ func DetailHandler(db *gorm.DB) http.HandlerFunc {
 // to a bare host in Go (see referrerHost), so they're matched after
 // the fact, and only pageviews carry one anyway.
 func applyColumnFilters(q *gorm.DB, driver string, f DetailFilters) *gorm.DB {
-	if f.Country != "" {
-		q = q.Where("country = ?", f.Country)
+	q = applyColumnFiltersNoPath(q, f)
+	if len(f.Path) == 0 {
+		return q
 	}
-	if f.Device != "" {
-		q = q.Where("device_type = ?", f.Device)
+
+	expr := dialect.JSONExtract(driver, "properties", "path")
+	var exact []string
+	var conds []string
+	var args []any
+	for _, p := range f.Path {
+		if strings.HasSuffix(p, "*") {
+			// "/blog/*" matches every path starting with "/blog/". LIKE
+			// is only a coarse prefilter (an underscore in a slug acts
+			// as a wildcard in LIKE); pathMatches does the exact test.
+			conds = append(conds, expr+" LIKE ?")
+			args = append(args, strings.TrimSuffix(p, "*")+"%")
+		} else {
+			exact = append(exact, p)
+		}
 	}
-	if f.Browser != "" {
-		q = q.Where("browser = ?", f.Browser)
+	if len(exact) > 0 {
+		conds = append([]string{expr + " IN ?"}, conds...)
+		args = append([]any{exact}, args...)
 	}
-	if f.OS != "" {
-		q = q.Where("os = ?", f.OS)
+	return q.Where("("+strings.Join(conds, " OR ")+")", args...)
+}
+
+// pathMatches reports whether path satisfies any path filter: an exact
+// match, or a prefix match for a filter ending in "*".
+func pathMatches(filters []string, path string) bool {
+	for _, f := range filters {
+		if strings.HasSuffix(f, "*") {
+			if strings.HasPrefix(path, strings.TrimSuffix(f, "*")) {
+				return true
+			}
+		} else if f == path {
+			return true
+		}
 	}
-	if f.Path != "" {
-		q = q.Where(dialect.JSONExtract(driver, "properties", "path")+" = ?", f.Path)
-	}
-	return q
+	return false
 }
 
 type detailEventRow struct {
@@ -226,6 +298,7 @@ func GetDetail(db *gorm.DB, from, to time.Time, f DetailFilters) (Detail, error)
 		Devices:   []DetailBucket{},
 		Browsers:  []DetailBucket{},
 		OS:        []DetailBucket{},
+		Timeline:  []DetailPoint{},
 		Pages:     []DetailPage{},
 		Events:    []DetailEvent{},
 		Visits:    []DetailVisit{},
@@ -275,11 +348,11 @@ func GetDetail(db *gorm.DB, from, to time.Time, f DetailFilters) (Detail, error)
 	// Visitors who fired the requested custom event, scoped by the
 	// same column filters (and by path, when the event carries one).
 	var eventVisitors map[string]struct{}
-	if f.Event != "" {
+	if len(f.Event) > 0 {
 		var evRows []detailEventRow
 		err = applyColumnFiltersNoPath(db.Table("events"), f).
 			Select("distinct_id, timestamp, properties").
-			Where("event_name = ? AND timestamp BETWEEN ? AND ?", f.Event, from, to).
+			Where("event_name IN ? AND timestamp BETWEEN ? AND ?", f.Event, from, to).
 			Scan(&evRows).Error
 		if err != nil {
 			return detail, err
@@ -308,6 +381,15 @@ func GetDetail(db *gorm.DB, from, to time.Time, f DetailFilters) (Detail, error)
 	}
 	pages := make(map[string]*pageAgg)
 
+	// Timeline buckets: hourly for short ranges, daily otherwise.
+	hourly := to.Sub(from) <= 48*time.Hour
+	bucketLayout := "2006-01-02"
+	if hourly {
+		bucketLayout = "2006-01-02 15:00"
+	}
+	bucketViews := make(map[string]int64)
+	bucketVisitors := make(map[string]map[string]struct{})
+
 	var totalSecs float64
 	var totalSecsN int64
 	visits := make([]DetailVisit, 0, len(pvRows))
@@ -318,6 +400,9 @@ func GetDetail(db *gorm.DB, from, to time.Time, f DetailFilters) (Detail, error)
 			Referrer *string `json:"referrer"`
 		}
 		if json.Unmarshal([]byte(pv.Properties), &p) != nil || p.Path == "" {
+			continue
+		}
+		if len(f.Path) > 0 && !pathMatches(f.Path, p.Path) {
 			continue
 		}
 
@@ -340,7 +425,7 @@ func GetDetail(db *gorm.DB, from, to time.Time, f DetailFilters) (Detail, error)
 		if ref == "" {
 			ref = directLabel
 		}
-		if f.Referrer != "" && ref != f.Referrer {
+		if len(f.Referrer) > 0 && !containsString(f.Referrer, ref) {
 			continue
 		}
 		if eventVisitors != nil {
@@ -371,6 +456,13 @@ func GetDetail(db *gorm.DB, from, to time.Time, f DetailFilters) (Detail, error)
 		}
 
 		detail.Views++
+		bucket := pv.Timestamp.Format(bucketLayout)
+		bucketViews[bucket]++
+		if bucketVisitors[bucket] == nil {
+			bucketVisitors[bucket] = make(map[string]struct{})
+		}
+		bucketVisitors[bucket][pv.DistinctID] = struct{}{}
+
 		visits = append(visits, DetailVisit{
 			Timestamp:     pv.Timestamp.Format("2006-01-02 15:04:05"),
 			DistinctID:    pv.DistinctID,
@@ -393,6 +485,34 @@ func GetDetail(db *gorm.DB, from, to time.Time, f DetailFilters) (Detail, error)
 	detail.Devices = devices.buckets()
 	detail.Browsers = browsers.buckets()
 	detail.OS = oses.buckets()
+
+	// Fill empty buckets so quiet hours and days show as gaps rather
+	// than disappearing, then add any bucket outside the filled span.
+	keys := make(map[string]struct{})
+	if hourly {
+		for t := from.Truncate(time.Hour); !t.After(to); t = t.Add(time.Hour) {
+			keys[t.Format(bucketLayout)] = struct{}{}
+		}
+	} else {
+		for t := from; !t.After(to) && len(keys) < 400; t = t.AddDate(0, 0, 1) {
+			keys[t.Format(bucketLayout)] = struct{}{}
+		}
+	}
+	for k := range bucketViews {
+		keys[k] = struct{}{}
+	}
+	ordered := make([]string, 0, len(keys))
+	for k := range keys {
+		ordered = append(ordered, k)
+	}
+	sort.Strings(ordered)
+	for _, k := range ordered {
+		detail.Timeline = append(detail.Timeline, DetailPoint{
+			Label:    k,
+			Views:    bucketViews[k],
+			Visitors: int64(len(bucketVisitors[k])),
+		})
+	}
 
 	for path, agg := range pages {
 		pt := DetailPage{Path: path, Views: agg.views, Visitors: int64(len(agg.visitors))}
@@ -430,17 +550,17 @@ func GetDetail(db *gorm.DB, from, to time.Time, f DetailFilters) (Detail, error)
 // events, or ones sent by a tracker that predates path-tagging, have
 // none) and is checked in Go by eventMatchesPath instead.
 func applyColumnFiltersNoPath(q *gorm.DB, f DetailFilters) *gorm.DB {
-	if f.Country != "" {
-		q = q.Where("country = ?", f.Country)
+	if len(f.Country) > 0 {
+		q = q.Where("country IN ?", f.Country)
 	}
-	if f.Device != "" {
-		q = q.Where("device_type = ?", f.Device)
+	if len(f.Device) > 0 {
+		q = q.Where("device_type IN ?", f.Device)
 	}
-	if f.Browser != "" {
-		q = q.Where("browser = ?", f.Browser)
+	if len(f.Browser) > 0 {
+		q = q.Where("browser IN ?", f.Browser)
 	}
-	if f.OS != "" {
-		q = q.Where("os = ?", f.OS)
+	if len(f.OS) > 0 {
+		q = q.Where("os IN ?", f.OS)
 	}
 	return q
 }
@@ -449,8 +569,8 @@ func applyColumnFiltersNoPath(q *gorm.DB, f DetailFilters) *gorm.DB {
 // filtered path. An event that recorded a path must match it exactly;
 // one that didn't can't be placed on a page, so it falls back to
 // visitor-level scoping (handled by the caller) and passes here.
-func eventMatchesPath(properties, path string) bool {
-	if path == "" {
+func eventMatchesPath(properties string, paths []string) bool {
+	if len(paths) == 0 {
 		return true
 	}
 	var p struct {
@@ -459,7 +579,7 @@ func eventMatchesPath(properties, path string) bool {
 	if json.Unmarshal([]byte(properties), &p) != nil || p.Path == nil || *p.Path == "" {
 		return true
 	}
-	return *p.Path == path
+	return pathMatches(paths, *p.Path)
 }
 
 // detailCustomEvents counts custom events (everything except the

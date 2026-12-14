@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -94,6 +93,28 @@ func Handler(db *gorm.DB, apiKey string, geoClient *geo.Client) http.HandlerFunc
 		ip := clientIP(r)
 		ua := parseUserAgent(r.UserAgent())
 
+		// A client that identifies itself as a bot never becomes an
+		// event. Its pageviews are kept as bot hits instead (so the
+		// Bots & AI panel can show them) and its other events are
+		// dropped, which keeps every normal statistic bot-free.
+		if verdict := classifyUA(r.UserAgent()); verdict.Bot {
+			if payload.EventName == "pageview" {
+				path, referrer := pageviewFields(payload.Properties)
+				recordBotHit(db, geoClient, botHitInput{
+					SiteID:    siteID,
+					Source:    "js",
+					Verdict:   verdict,
+					Path:      path,
+					Referrer:  referrer,
+					UserAgent: r.UserAgent(),
+					IP:        ip,
+					Timestamp: ts,
+				})
+			}
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+
 		event := storage.Event{
 			SiteID:      siteID,
 			EventName:   payload.EventName,
@@ -103,6 +124,7 @@ func Handler(db *gorm.DB, apiKey string, geoClient *geo.Client) http.HandlerFunc
 			Browser:     ua.Browser,
 			OS:          ua.OS,
 			DeviceType:  ua.DeviceType,
+			DataCenter:  ip != devFallbackIP && isDataCenter(ip),
 			Timestamp:   ts,
 		}
 
@@ -132,20 +154,7 @@ const devFallbackIP = "8.8.8.8"
 
 
 func clientIP(r *http.Request) string {
-	var ip string
-
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		parts := strings.Split(fwd, ",")
-		ip = strings.TrimSpace(parts[0])
-	} else {
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			ip = r.RemoteAddr
-		} else {
-			ip = host
-		}
-	}
-
+	ip := trustedClientIP(r)
 	if isLoopbackOrPrivate(ip) {
 		return devFallbackIP
 	}

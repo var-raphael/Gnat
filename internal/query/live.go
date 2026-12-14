@@ -37,6 +37,11 @@ type liveEventRow struct {
 // than accumulating across a longer 30-min analytics session.
 func LiveVisitorsHandler(db *gorm.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		db, siteOK := siteScoped(db, w, r)
+		if !siteOK {
+			return
+		}
+
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return

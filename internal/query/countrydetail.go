@@ -65,6 +65,11 @@ type CountryDetail struct {
 // CountryDetailHandler returns GET /api/stats/country-detail?country=NG&from=...&to=...
 func CountryDetailHandler(db *gorm.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		db, siteOK := siteScoped(db, w, r)
+		if !siteOK {
+			return
+		}
+
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return

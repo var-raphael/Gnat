@@ -18,7 +18,7 @@ func resolveSite(db *gorm.DB, r *http.Request) (uint, bool) {
 	}
 
 	var site storage.Site
-	err := db.Where(storage.Site{Name: host}).First(&site).Error
+	err := db.Where("name = ? AND active = ?", host, true).First(&site).Error
 	if err != nil {
 		return 0, false
 	}

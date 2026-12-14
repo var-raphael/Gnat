@@ -17,6 +17,9 @@ func Open(cfg config.DatabaseConfig) (*gorm.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := RegisterSiteScope(db); err != nil {
+		return nil, err
+	}
 	if cfg.MaxConns > 0 {
 		sqlDB, err := db.DB()
 		if err != nil {

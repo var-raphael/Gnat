@@ -6,12 +6,18 @@ import (
 	"gorm.io/gorm"
 )
 
-// Site represents a single tracked property (one instance can support
-// multiple sites even though v1 only exposes a single-site config path).
+// Site represents a single tracked property. One instance tracks every
+// domain listed in GNAT_SITES; see ScopeToSite for how reads are kept
+// to one site at a time.
 type Site struct {
 	ID uint `gorm:"primaryKey"`
 
-	Name      string `gorm:"uniqueIndex;not null;size:255"`
+	Name string `gorm:"uniqueIndex;not null;size:255"`
+	// Active is true while the site is listed in GNAT_SITES. Removing a
+	// domain from the list clears it: the site stops accepting events and
+	// drops out of the dashboard, but its rows are kept, and adding the
+	// domain back switches it on again. See SyncSites.
+	Active    bool `gorm:"not null;default:true"`
 	CreatedAt time.Time
 }
 
@@ -33,6 +39,34 @@ type Event struct {
 	Browser     string    `gorm:"index;size:255"`
 	OS          string    `gorm:"index;size:255"`
 	DeviceType  string    `gorm:"index;size:255"` // "desktop", "mobile", "tablet", "bot", "unknown"
+	// DataCenter is true when the request came from a known hosting or
+	// cloud IP range. Real visitors rarely do (VPNs aside), so it's one
+	// signal the Bots & AI panel weighs, never a verdict on its own.
+	DataCenter bool      `gorm:"index;default:false"`
+	Timestamp  time.Time `gorm:"index;not null"`
+	CreatedAt  time.Time
+}
+
+// BotHit is one request identified as automated traffic: a crawler, an
+// AI agent, a scanner. It lives in its own table on purpose. Bots that
+// announce themselves are never written to events, so every existing
+// visitor, page, referrer and country statistic stays free of them
+// without any query having to remember to filter them out.
+type BotHit struct {
+	ID     uint `gorm:"primaryKey"`
+	SiteID uint `gorm:"index;not null"`
+	// Source is "js" when the bot executed the tracker script, or
+	// "server" when a server-side reporter (see ServerEventHandler)
+	// told Gnat about the request.
+	Source      string    `gorm:"index;not null;size:16"`
+	BotName     string    `gorm:"index;size:255"`
+	BotClass    string    `gorm:"index;size:64"` // "ai", "ai-user", "search", "scraper", ...
+	Path        string    `gorm:"size:1024"`
+	Referrer    string    `gorm:"type:text"`
+	UserAgent   string    `gorm:"type:text"`
+	Country     string    `gorm:"index;size:255"`
+	VisitorHash string    `gorm:"index;size:255"`
+	DataCenter  bool      `gorm:"default:false"`
 	Timestamp   time.Time `gorm:"index;not null"`
 	CreatedAt   time.Time
 }
@@ -76,5 +110,5 @@ type McpToken struct {
 
 // AutoMigrate runs GORM's schema migration for all models.
 func AutoMigrate(db *gorm.DB) error {
-	return db.AutoMigrate(&Site{}, &Event{}, &PathSummary{}, &Funnel{}, &McpToken{})
+	return db.AutoMigrate(&Site{}, &Event{}, &BotHit{}, &PathSummary{}, &Funnel{}, &McpToken{})
 }

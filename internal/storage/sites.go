@@ -2,13 +2,17 @@ package storage
 
 import "gorm.io/gorm"
 
-// SyncSites ensures every domain in sites has a corresponding Site row,
-// creating any that don't exist yet. It never deletes a Site: removing
-// a domain from GNAT_SITES stops new events for it from being accepted
-// (see ingest site resolution), but its historical data is left alone
-// rather than silently destroyed by an env var edit.
+// SyncSites makes the Site table match GNAT_SITES:
 //
-// Safe to call on every startup — existing sites are left untouched.
+//   - every listed domain gets a row (created if new) and is switched on;
+//   - every site that is no longer listed is switched off.
+//
+// A switched-off site stops accepting events (see ingest) and disappears
+// from the dashboard and MCP tools, but nothing is deleted: its history
+// stays in the database, and listing the domain again brings it all back.
+// An env var edit should never be able to destroy data.
+//
+// Safe to call on every startup.
 func SyncSites(db *gorm.DB, sites []string) error {
 	for _, domain := range sites {
 		site := Site{Name: domain}
@@ -16,5 +20,13 @@ func SyncSites(db *gorm.DB, sites []string) error {
 			return err
 		}
 	}
-	return nil
+	if len(sites) == 0 {
+		// Config validation requires at least one site; if that ever
+		// changes, an empty list must not silently switch everything off.
+		return nil
+	}
+	if err := db.Model(&Site{}).Where("name IN ?", sites).Update("active", true).Error; err != nil {
+		return err
+	}
+	return db.Model(&Site{}).Where("name NOT IN ?", sites).Update("active", false).Error
 }

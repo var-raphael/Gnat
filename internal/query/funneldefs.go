@@ -33,6 +33,11 @@ func toFunnelDef(f storage.Funnel) funnelDef {
 // FunnelDefsHandler handles GET (list) and POST (create) on /api/funnels.
 func FunnelDefsHandler(db *gorm.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		db, siteOK := siteScoped(db, w, r)
+		if !siteOK {
+			return
+		}
+
 		switch r.Method {
 		case http.MethodGet:
 			var funnels []storage.Funnel
@@ -71,8 +76,9 @@ func FunnelDefsHandler(db *gorm.DB) http.HandlerFunc {
 				return
 			}
 
+			siteID, _ := storage.ScopedSiteID(db)
 			funnel := storage.Funnel{
-				SiteID:      1,
+				SiteID:      siteID,
 				Name:        in.Name,
 				Steps:       string(stepsJSON),
 				WindowHours: in.WindowHours,
@@ -95,6 +101,11 @@ func FunnelDefsHandler(db *gorm.DB) http.HandlerFunc {
 // FunnelDefHandler handles PUT (update) and DELETE on /api/funnels/{id}.
 func FunnelDefHandler(db *gorm.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		db, siteOK := siteScoped(db, w, r)
+		if !siteOK {
+			return
+		}
+
 		id, err := funnelIDFromPath(r.URL.Path)
 		if err != nil {
 			http.Error(w, "invalid funnel id", http.StatusBadRequest)
@@ -179,6 +190,11 @@ type FunnelStepResult struct {
 // Loads every saved funnel and computes its current results.
 func FunnelResultsHandler(db *gorm.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		db, siteOK := siteScoped(db, w, r)
+		if !siteOK {
+			return
+		}
+
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 
 	"github.com/joho/godotenv"
@@ -14,10 +17,25 @@ import (
 	gnatmcp "github.com/var-raphael/gnat/internal/mcp"
 	"github.com/var-raphael/gnat/internal/query"
 	"github.com/var-raphael/gnat/internal/storage"
+	"github.com/var-raphael/gnat/internal/update"
 	"github.com/var-raphael/gnat/web"
 )
 
+// version is stamped at build time by the release workflow
+// (-ldflags "-X main.version=<tag>"). A plain `go build` or `go run`
+// leaves it as "dev", which switches update checks off.
+var version = "dev"
+
 func main() {
+	// Handled before anything else (no .env, no database) so the
+	// self-updater can safely ask a freshly downloaded binary who it is.
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "--version", "-version", "version", "-v":
+			fmt.Printf("gnat %s\n", version)
+			return
+		}
+	}
 
 	if err := godotenv.Load(); err != nil {
 		log.Println("no .env file found, using existing environment")
@@ -41,13 +59,25 @@ func main() {
 		log.Fatalf("site sync error: %v", err)
 	}
 
+	policy, err := update.ParsePolicy(cfg.AutoUpdate)
+	if err != nil {
+		log.Fatalf("config error: %v", err)
+	}
+	updater := update.New(update.Config{
+		Current: version,
+		Policy:  policy,
+	})
+	updater.Start(context.Background())
+
 	geoClient := geo.NewClient()
+
+	ingest.SetIPHeader(cfg.IPHeader)
 
 	sessionStore := auth.NewSessionStore()
 	dashAuth := auth.NewDashboardAuth(cfg.DashboardPassword, sessionStore, cfg.Server.PublicURL)
 	mcpTokenStore := auth.NewMcpTokenStore(db)
 
-	log.Printf("gnat starting on :%d (db: %s, sites: %v)", cfg.Server.BindPort, cfg.Database.Driver, cfg.Sites)
+	log.Printf("gnat %s starting on :%d (db: %s, sites: %v)", version, cfg.Server.BindPort, cfg.Database.Driver, cfg.Sites)
 
 	mux := http.NewServeMux()
 
@@ -65,10 +95,13 @@ func main() {
 	})
 
 	mux.HandleFunc("/api/event", ingest.Handler(db, cfg.APIKey, geoClient))
+	mux.HandleFunc("/api/server-event", ingest.ServerEventHandler(db, cfg.ServerKey, geoClient))
 
 	mux.HandleFunc("/api/dashboard/login", dashAuth.LoginHandler())
 	mux.HandleFunc("/api/dashboard/logout", dashAuth.LogoutHandler())
 	mux.HandleFunc("/api/dashboard/session", dashAuth.SessionHandler())
+
+	mux.HandleFunc("/api/sites", dashAuth.RequireSession(query.SitesHandler(db)))
 
 	mux.HandleFunc("/api/stats/pageviews", dashAuth.RequireSession(query.PageviewsHandler(db)))
 	mux.HandleFunc("/api/stats/events", dashAuth.RequireSession(query.EventsHandler(db)))
@@ -80,6 +113,7 @@ func main() {
 	mux.HandleFunc("/api/stats/countries", dashAuth.RequireSession(query.CountriesHandler(db)))
 	mux.HandleFunc("/api/stats/country-detail", dashAuth.RequireSession(query.CountryDetailHandler(db)))
 	mux.HandleFunc("/api/stats/detail", dashAuth.RequireSession(query.DetailHandler(db)))
+	mux.HandleFunc("/api/stats/bots", dashAuth.RequireSession(query.BotsHandler(db)))
 	mux.HandleFunc("/api/stats/devices", dashAuth.RequireSession(query.DevicesHandler(db)))
 	mux.HandleFunc("/api/stats/browsers", dashAuth.RequireSession(query.BrowsersHandler(db)))
 	mux.HandleFunc("/api/stats/os", dashAuth.RequireSession(query.OSHandler(db)))
@@ -93,6 +127,7 @@ func main() {
 	mux.HandleFunc("/api/funnels", dashAuth.RequireSession(query.FunnelDefsHandler(db)))
 	mux.HandleFunc("/api/funnels/{id}", dashAuth.RequireSession(query.FunnelDefHandler(db)))
 
+	mux.HandleFunc("/api/dashboard/update", dashAuth.RequireSession(updater.Handler()))
 	mux.HandleFunc("/api/dashboard/mcp-token", dashAuth.RequireSession(auth.McpTokenStatusHandler(mcpTokenStore)))
 	mux.HandleFunc("/api/dashboard/mcp-token/generate", dashAuth.RequireSession(auth.McpTokenGenerateHandler(mcpTokenStore)))
 

@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
@@ -14,6 +16,35 @@ import (
 type dateRangeInput struct {
 	From string `json:"from,omitempty" jsonschema:"start date, YYYY-MM-DD, inclusive. Omit for the last 7 days."`
 	To   string `json:"to,omitempty" jsonschema:"end date, YYYY-MM-DD, inclusive. Omit to default to today."`
+	Site string `json:"site,omitempty" jsonschema:"which tracked site to read, by domain (see list_sites). Omit for the default site."`
+}
+
+// scopeSite limits db to the site an agent asked for, turning "no such
+// site" into a message the agent can act on.
+func scopeSite(db *gorm.DB, site string) (*gorm.DB, error) {
+	scoped, _, err := query.ScopeToSite(db, site)
+	if errors.Is(err, query.ErrUnknownSite) {
+		return nil, fmt.Errorf("unknown site %q: call list_sites to see the tracked sites", site)
+	}
+	return scoped, err
+}
+
+// ---- list_sites ------------------------------------------------------------
+
+type listSitesInput struct{}
+
+type listSitesOutput struct {
+	Sites []query.SitePoint `json:"sites" jsonschema:"every tracked site; the first is the default used when a tool is called without a site"`
+}
+
+func listSites(db *gorm.DB) sdk.ToolHandlerFor[listSitesInput, listSitesOutput] {
+	return func(ctx context.Context, req *sdk.CallToolRequest, in listSitesInput) (*sdk.CallToolResult, listSitesOutput, error) {
+		sites, err := query.GetSites(db)
+		if err != nil {
+			return nil, listSitesOutput{}, err
+		}
+		return nil, listSitesOutput{Sites: sites}, nil
+	}
 }
 
 func (d dateRangeInput) parse() (time.Time, time.Time, error) {
@@ -36,6 +67,10 @@ type trafficOverviewOutput struct {
 func getTrafficOverview(db *gorm.DB) sdk.ToolHandlerFor[dateRangeInput, trafficOverviewOutput] {
 	return func(ctx context.Context, req *sdk.CallToolRequest, in dateRangeInput) (*sdk.CallToolResult, trafficOverviewOutput, error) {
 		from, to, err := in.parse()
+		if err != nil {
+			return nil, trafficOverviewOutput{}, err
+		}
+		db, err := scopeSite(db, in.Site)
 		if err != nil {
 			return nil, trafficOverviewOutput{}, err
 		}
@@ -98,6 +133,10 @@ func getCustomEvents(db *gorm.DB) sdk.ToolHandlerFor[dateRangeInput, customEvent
 		if err != nil {
 			return nil, customEventsOutput{}, err
 		}
+		db, err := scopeSite(db, in.Site)
+		if err != nil {
+			return nil, customEventsOutput{}, err
+		}
 		events, err := query.GetCustomEvents(db, from, to)
 		if err != nil {
 			return nil, customEventsOutput{}, err
@@ -118,6 +157,10 @@ func getFunnels(db *gorm.DB) sdk.ToolHandlerFor[dateRangeInput, funnelsOutput] {
 		if err != nil {
 			return nil, funnelsOutput{}, err
 		}
+		db, err := scopeSite(db, in.Site)
+		if err != nil {
+			return nil, funnelsOutput{}, err
+		}
 		funnels, err := query.GetFunnelResults(db, from, to)
 		if err != nil {
 			return nil, funnelsOutput{}, err
@@ -134,6 +177,10 @@ func getRetention(db *gorm.DB) sdk.ToolHandlerFor[dateRangeInput, query.Retentio
 		if err != nil {
 			return nil, query.RetentionResponse{}, err
 		}
+		db, err := scopeSite(db, in.Site)
+		if err != nil {
+			return nil, query.RetentionResponse{}, err
+		}
 		result, err := query.GetRetention(db, from, to)
 		if err != nil {
 			return nil, query.RetentionResponse{}, err
@@ -147,7 +194,9 @@ func getRetention(db *gorm.DB) sdk.ToolHandlerFor[dateRangeInput, query.Retentio
 // liveVisitorsInput is intentionally empty: "live" always means right
 // now, same as the dashboard's live-visitors card, so there's no date
 // range to request.
-type liveVisitorsInput struct{}
+type liveVisitorsInput struct {
+	Site string `json:"site,omitempty" jsonschema:"which tracked site to read, by domain (see list_sites). Omit for the default site."`
+}
 
 type liveVisitorsOutput struct {
 	Visitors []query.LiveVisitorPoint `json:"visitors" jsonschema:"visitors currently active on the site, right now"`
@@ -155,6 +204,10 @@ type liveVisitorsOutput struct {
 
 func getLiveVisitors(db *gorm.DB) sdk.ToolHandlerFor[liveVisitorsInput, liveVisitorsOutput] {
 	return func(ctx context.Context, req *sdk.CallToolRequest, in liveVisitorsInput) (*sdk.CallToolResult, liveVisitorsOutput, error) {
+		db, err := scopeSite(db, in.Site)
+		if err != nil {
+			return nil, liveVisitorsOutput{}, err
+		}
 		visitors, err := query.GetLiveVisitors(db)
 		if err != nil {
 			return nil, liveVisitorsOutput{}, err

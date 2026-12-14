@@ -8,12 +8,20 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// NewServer builds an mcp.Server with all 5 gnat analytics tools bound
+// NewServer builds an mcp.Server with all 6 gnat analytics tools bound
 // to db. Called once per incoming SSE connection (see Handler below) —
 // cheap to construct since it holds no state beyond the db reference,
 // which is itself just a pooled connection handle.
 func NewServer(db *gorm.DB) *sdk.Server {
 	server := sdk.NewServer(&sdk.Implementation{Name: "gnat", Version: "v1.0.0"}, nil)
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name: "list_sites",
+		Description: "The sites this Gnat instance tracks. Every other tool takes " +
+			"an optional 'site' (a domain from this list) and reads the first " +
+			"site when it's omitted, so call this first when more than one " +
+			"site is tracked.",
+	}, listSites(db))
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name: "get_traffic_overview",

@@ -3,6 +3,7 @@
 <head>
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<meta name="color-scheme" content="dark light" />
 	<title>Gnat</title>
 	<link rel="stylesheet" href="/dashboard.css" />
 	<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
@@ -49,12 +50,36 @@
 	<div x-show="authenticated">
 
 	<header class="gnat-header">
+		<div class="gnat-bar">
 		<div class="gnat-brand" role="img" aria-label="gnat">
 			<svg class="gnat-mark" viewBox="0 0 40 40" fill="none">
 				<path class="wing wing-left" d="M18 16 C6 4, -8 10, 0 26 C6 38, 22 30, 18 20 Z" fill="var(--accent)" opacity="0.9"/>
 				<path class="wing wing-right" d="M22 16 C34 4, 48 10, 40 26 C34 38, 18 30, 22 20 Z" fill="var(--accent)" opacity="0.55"/>
 				<circle cx="20" cy="22" r="7" fill="var(--fg)"/>
 			</svg>
+		</div>
+
+		<span class="gnat-sep" aria-hidden="true" x-show="site" x-cloak>/</span>
+
+		<!-- site switcher: a plain label when only one site is tracked -->
+		<div class="site-switcher" x-show="site" x-cloak>
+			<button class="site-trigger" :class="sites.length < 2 && 'is-static'" :disabled="sites.length < 2"
+				@click="siteMenuOpen = !siteMenuOpen" aria-haspopup="listbox" :aria-expanded="siteMenuOpen">
+				<span class="site-favicon" x-text="siteInitial"></span>
+				<span class="site-name" x-text="site"></span>
+				<svg class="site-chevron" x-show="sites.length > 1" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+			</button>
+			<div class="site-menu" x-show="siteMenuOpen" x-cloak x-transition.opacity.duration.100ms
+				@click.outside="siteMenuOpen = false" @keydown.escape.window="siteMenuOpen = false" role="listbox">
+				<p class="site-menu-label">Sites</p>
+				<template x-for="s in sites" :key="s.id">
+					<button class="site-option" :class="s.name === site && 'is-active'" role="option" :aria-selected="s.name === site" @click="setSite(s.name)">
+						<span class="site-favicon" x-text="s.name.charAt(0).toUpperCase()"></span>
+						<span class="site-option-name" x-text="s.name"></span>
+						<svg class="site-check" x-show="s.name === site" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+					</button>
+				</template>
+			</div>
 		</div>
 
 		<div class="gnat-controls">
@@ -107,75 +132,249 @@
 				</svg>
 			</button>
 		</div>
+		</div>
+
+		<nav class="gnat-tabs" aria-label="Sections">
+			<button class="gnat-tab" :class="activeTab === 'overview' && 'is-active'" @click="setTab('overview')">Overview</button>
+			<button class="gnat-tab" :class="activeTab === 'funnels' && 'is-active'" @click="setTab('funnels')">Funnels</button>
+			<button class="gnat-tab" :class="activeTab === 'retention' && 'is-active'" @click="setTab('retention')">Retention</button>
+			<button class="gnat-tab" :class="activeTab === 'bots' && 'is-active'" @click="setTab('bots')">Bots &amp; AI</button>
+			<button class="gnat-tab" :class="activeTab === 'export' && 'is-active'" @click="setTab('export')">Export</button>
+			<button class="gnat-tab" :class="activeTab === 'mcp' && 'is-active'" @click="setTab('mcp')">MCP</button>
+			<button class="gnat-tab" :class="activeTab === 'about' && 'is-active'" @click="setTab('about')">About</button>
+		</nav>
 	</header>
 
 	<main class="gnat-main">
 
-		<!-- tabs -->
-		<div class="gnat-tabs">
-			<button class="gnat-tab" :class="activeTab === 'overview' && 'is-active'" @click="setTab('overview')">Overview</button>
-			<button class="gnat-tab" :class="activeTab === 'funnels' && 'is-active'" @click="setTab('funnels')">Funnels</button>
-			<button class="gnat-tab" :class="activeTab === 'retention' && 'is-active'" @click="setTab('retention')">Retention</button>
-			<button class="gnat-tab" :class="activeTab === 'export' && 'is-active'" @click="setTab('export')">Export</button>
-			<button class="gnat-tab" :class="activeTab === 'mcp' && 'is-active'" @click="setTab('mcp')">MCP</button>
-			<button class="gnat-tab" :class="activeTab === 'about' && 'is-active'" @click="setTab('about')">About</button>
-		</div>
+		<!-- new-release notice -->
+		<template x-if="showUpdateBanner">
+			<div class="update-banner" :class="'is-' + updateBanner.kind" role="status">
+				<i class="update-banner-icon" :class="updateBanner.icon"></i>
+				<div class="update-banner-text">
+					<strong x-text="updateBanner.title"></strong>
+					<span x-text="updateBanner.detail"></span>
+				</div>
+				<div class="update-banner-actions">
+					<a class="update-banner-link" x-show="updateBanner.link" :href="updateBanner.link" target="_blank" rel="noopener noreferrer">Download</a>
+					<a class="update-banner-link is-quiet" x-show="updateInfo.release_url && updateBanner.link && updateBanner.link !== updateInfo.release_url" :href="updateInfo.release_url" target="_blank" rel="noopener noreferrer">Release notes</a>
+				</div>
+				<button class="update-banner-x" @click="dismissUpdate()" aria-label="Dismiss">×</button>
+			</div>
+		</template>
 
 		<!-- ============================= OVERVIEW ============================= -->
 		<div x-show="activeTab === 'overview'">
 
+		<!-- global filter bar -->
+		<div class="filter-bar">
+			<div class="filter-chips">
+				<template x-for="chip in detailFilterEntries()" :key="chip.dim">
+					<span class="filter-chip">
+						<button class="filter-chip-main" @click="editFilter(chip.dim)" :aria-label="'Edit ' + detailDimLabel(chip.dim) + ' filter'">
+							<span class="filter-chip-dim" x-text="detailDimLabel(chip.dim)"></span>
+							<span class="filter-chip-value" x-text="chip.label"></span>
+						</button>
+						<button class="filter-chip-x" @click="removeDetailFilter(chip.dim)" :aria-label="'Remove ' + detailDimLabel(chip.dim) + ' filter'">×</button>
+					</span>
+				</template>
+				<button class="filter-add-btn" @click="openFilterSheet()"><i class="fa-solid fa-plus"></i> Filter</button>
+				<button class="filter-clear-btn" x-show="hasFilters" @click="clearFilters()">Clear all</button>
+			</div>
+			<p class="filter-hint" x-show="!hasFilters">Tap any row below, or add a filter, to slice everything by page, country, referrer and more. Pick several values per filter and stack as many filters as you like.</p>
+		</div>
+
+		<!-- filtered view: replaces the overview while any filter is active -->
+		<div x-show="hasFilters" x-cloak>
+			<template x-if="detailLoading && !detail">
+					<p class="gnat-empty">Loading…</p>
+				</template>
+
+				<template x-if="detail">
+					<div :style="detailLoading ? 'opacity:.55' : ''">
+						<!-- headline numbers -->
+						<div class="detail-stats">
+							<div class="detail-stat"><span class="detail-stat-num" x-text="detail.visitors"></span><span class="detail-stat-label">Visitors</span></div>
+							<div class="detail-stat"><span class="detail-stat-num" x-text="detail.views"></span><span class="detail-stat-label">Views</span></div>
+							<div class="detail-stat"><span class="detail-stat-num" x-text="formatAvgDuration(detail.avg_seconds)"></span><span class="detail-stat-label">Avg time</span></div>
+							<div class="detail-stat"><span class="detail-stat-num" x-text="detail.event_count"></span><span class="detail-stat-label">Events</span></div>
+						</div>
+
+						<!-- traffic over time for the current filters -->
+						<div class="gnat-section gnat-panel" x-show="detail.views > 0">
+							<div class="gnat-section-head">
+								<h2 class="gnat-section-title">Views Over Time</h2>
+							</div>
+							<p class="mini-readout" x-text="detailBarReadout()"></p>
+							<div class="mini-chart">
+								<div class="mini-axis" aria-hidden="true">
+									<span x-text="detailTimelineMax"></span>
+									<span x-show="detailTimelineMax >= 4" x-text="Math.round(detailTimelineMax / 2)"></span>
+									<span>0</span>
+								</div>
+								<div class="mini-plot">
+									<div class="mini-bars" :style="`gap:${detailTimelineGap}px`">
+										<template x-for="(bar, i) in detailTimelineBars" :key="bar.label">
+											<div class="mini-bar-col" :class="detailBarIndex === i && 'is-active'"
+												@click="detailBarIndex = (detailBarIndex === i ? null : i)"
+												@mouseenter="detailBarIndex = i" @mouseleave="detailBarIndex = null">
+												<div class="mini-bar" :style="`height:${bar.h}%;min-height:${bar.views > 0 ? 3 : 0}px`">
+													<span class="mini-bar-value" x-show="detailTimelineBars.length <= 14 && bar.views > 0" x-text="bar.views"></span>
+												</div>
+											</div>
+										</template>
+									</div>
+									<div class="mini-xaxis">
+										<template x-for="lab in detailTimelineXLabels" :key="lab.key">
+											<span class="mini-x" :style="`left:${lab.left}%;transform:translateX(${lab.shift}%)`" x-text="lab.text"></span>
+										</template>
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<template x-if="detail.views === 0">
+							<p class="gnat-empty">No visits match these filters in the selected range</p>
+						</template>
+
+						<!-- value/count breakdowns: countries, referrers, devices, browsers, OS -->
+						<template x-for="section in detailSections" :key="section.dim">
+							<div class="event-detail-property" x-show="section.rows.length > 0">
+								<h3 class="event-detail-property-name" x-text="section.title"></h3>
+								<template x-for="row in section.rows" :key="section.dim + row.value">
+									<div class="breakdown-row breakdown-row-clickable" @click="addFilter(section.dim, row.value)">
+										<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
+										<template x-if="section.dim === 'country'">
+											<span class="breakdown-row-icon flag-icon">
+												<img :src="countryFlagUrl(row.value)" :alt="row.value" class="flag-img" loading="lazy" @error="$el.style.display='none'; $el.nextElementSibling.style.display='inline'" />
+												<span class="flag-emoji-fallback" x-text="countryFlagEmoji(row.value)" style="display:none;"></span>
+											</span>
+										</template>
+										<template x-if="section.dim !== 'country'">
+											<span class="breakdown-row-icon"><i :class="detailRowIcon(section.dim, row.value).cls" :style="`color: ${detailRowIcon(section.dim, row.value).color}`"></i></span>
+										</template>
+										<span class="breakdown-row-label" x-text="detailFilterLabel(section.dim, row.value)"></span>
+										<span class="breakdown-row-count" x-text="row.count"></span>
+									</div>
+								</template>
+							</div>
+						</template>
+
+						<!-- pages -->
+						<div class="event-detail-property" x-show="detail.pages && detail.pages.length > 0">
+							<h3 class="event-detail-property-name">Pages</h3>
+							<template x-for="page in toBreakdownRows(detail.pages || [], 'path', 'views')" :key="page.path">
+								<div class="breakdown-row breakdown-row-clickable" @click="addFilter('path', page.path)">
+									<div class="breakdown-row-bar" :style="`width: ${page.pct}%`"></div>
+									<span class="breakdown-row-label" x-text="page.path"></span>
+									<span class="detail-row-meta" x-text="formatAvgDuration(page.avg_seconds)"></span>
+									<span class="breakdown-row-count" x-text="page.views + ' views'"></span>
+								</div>
+							</template>
+						</div>
+
+						<!-- custom events -->
+						<div class="event-detail-property" x-show="detail.events && detail.events.length > 0">
+							<h3 class="event-detail-property-name">Custom Events</h3>
+							<template x-for="ev in toBreakdownRows(detail.events || [], 'name', 'count')" :key="ev.name">
+								<div class="breakdown-row breakdown-row-clickable" @click="addFilter('event', ev.name)">
+									<div class="breakdown-row-bar" :style="`width: ${ev.pct}%`"></div>
+									<span class="breakdown-row-icon"><i class="fa-solid fa-diamond"></i></span>
+									<span class="breakdown-row-label" x-text="ev.name"></span>
+									<span class="detail-row-meta" x-text="ev.visitors + (ev.visitors === 1 ? ' visitor' : ' visitors')"></span>
+									<span class="breakdown-row-count" x-text="ev.count"></span>
+								</div>
+							</template>
+						</div>
+
+						<!-- individual visits: time, duration, referrer, device, browser -->
+						<div class="event-detail-property" x-show="detail.visits && detail.visits.length > 0">
+							<h3 class="event-detail-property-name">Recent Visits</h3>
+							<template x-for="(visit, vIdx) in detail.visits || []" :key="visit.distinct_id + visit.timestamp + vIdx">
+								<div class="detail-visit">
+									<div class="detail-visit-top">
+										<span class="detail-visit-time" x-text="visit.timestamp"></span>
+										<span class="detail-visit-duration" x-text="formatShortDuration(visit.timespent_seconds)"></span>
+									</div>
+									<div class="detail-visit-path" x-text="visit.path"></div>
+									<div class="detail-visit-meta">
+										<span x-text="detailFilterLabel('country', visit.country) || 'Unknown'"></span>
+										<span>·</span>
+										<span x-text="visit.referrer"></span>
+										<span>·</span>
+										<span x-text="visit.device || 'unknown'"></span>
+										<span>·</span>
+										<span x-text="visit.browser || 'unknown'"></span>
+										<span>·</span>
+										<span x-text="visit.os || 'unknown'"></span>
+									</div>
+								</div>
+							</template>
+						</div>
+					</div>
+				</template>
+
+				<template x-if="!detailLoading && !detail">
+					<p class="gnat-empty">Couldn’t load this drill-down</p>
+				</template>
+		</div>
+
+		<!-- unfiltered overview -->
+		<div x-show="!hasFilters">
+
+
 		<!-- stat cards -->
 		<div class="stat-grid">
 			<div class="stat-card" tabindex="0" data-tooltip="Number of distinct visitors who have loaded your site today, counted once regardless of how many pages they viewed.">
-				<span class="stat-card-icon" style="--icon-color:#2dd4bf;--icon-bg:rgba(45,212,191,0.12);"><i class="fa-solid fa-user-group"></i></span>
+				<span class="stat-card-icon"><i class="fa-solid fa-user-group"></i></span>
 				<span class="stat-card-label">Unique Visitors Today</span>
 				<span class="stat-card-value" x-text="stats.unique_visitors_today?.value ?? '—'"></span>
 				<span class="stat-card-delta" :class="stats.unique_visitors_today?.delta_pct > 0 ? 'is-up' : 'is-down'" x-text="formatDelta(stats.unique_visitors_today?.delta_pct)"></span>
 			</div>
 			<div class="stat-card" tabindex="0" data-tooltip="Total number of pages loaded today across all visitors, including repeat views from the same person.">
-				<span class="stat-card-icon" style="--icon-color:#818cf8;--icon-bg:rgba(129,140,248,0.12);"><i class="fa-solid fa-file-lines"></i></span>
+				<span class="stat-card-icon"><i class="fa-solid fa-file-lines"></i></span>
 				<span class="stat-card-label">Page Views Today</span>
 				<span class="stat-card-value" x-text="stats.pageviews_today?.value ?? '—'"></span>
 				<span class="stat-card-delta" :class="stats.pageviews_today?.delta_pct > 0 ? 'is-up' : 'is-down'" x-text="formatDelta(stats.pageviews_today?.delta_pct)"></span>
 			</div>
 			<div class="stat-card" tabindex="0" data-tooltip="Visitors with an active session on your site right now, updated in near real time.">
-				<span class="stat-card-icon" style="--icon-color:#4ade80;--icon-bg:rgba(74,222,128,0.12);"><i class="fa-solid fa-tower-broadcast"></i></span>
+				<span class="stat-card-icon"><i class="fa-solid fa-tower-broadcast"></i></span>
 				<span class="stat-card-label">Live Visitors</span>
 				<span class="stat-card-value" x-text="stats.live_visitors?.value ?? '—'"></span>
 				<span class="stat-card-delta">Currently active</span>
 			</div>
 			<div class="stat-card" tabindex="0" data-tooltip="Average amount of time visitors spend on a single page today before navigating away or leaving.">
-				<span class="stat-card-icon" style="--icon-color:#e8c07d;--icon-bg:rgba(232,192,125,0.12);"><i class="fa-solid fa-hourglass-half"></i></span>
+				<span class="stat-card-icon"><i class="fa-solid fa-hourglass-half"></i></span>
 				<span class="stat-card-label">Avg Time on Page</span>
 				<span class="stat-card-value" x-text="stats.avg_time_on_page_today ? formatDuration(stats.avg_time_on_page_today.value_seconds) : '—'"></span>
 				<span class="stat-card-delta" :class="stats.avg_time_on_page_today?.delta_pct > 0 ? 'is-up' : 'is-down'" x-text="formatDelta(stats.avg_time_on_page_today?.delta_pct)"></span>
 			</div>
 			<div class="stat-card" tabindex="0" data-tooltip="Number of custom events (like button clicks or form submissions) your site has sent today, and how many distinct event types they came from.">
-				<span class="stat-card-icon" style="--icon-color:#f472b6;--icon-bg:rgba(244,114,182,0.12);"><i class="fa-solid fa-bolt"></i></span>
+				<span class="stat-card-icon"><i class="fa-solid fa-bolt"></i></span>
 				<span class="stat-card-label">Custom Events</span>
 				<span class="stat-card-value" x-text="stats.custom_events_today?.value ?? '—'"></span>
 				<span class="stat-card-delta" x-text="formatDelta(stats.custom_events_today?.delta_pct) + ' · ' + (stats.custom_events_today?.unique_events ?? 0) + ' unique events'"></span>
 			</div>
 			<div class="stat-card" tabindex="0" data-tooltip="Average length of a full visitor session today, from first page load to the last recorded activity.">
-				<span class="stat-card-icon" style="--icon-color:#60a5fa;--icon-bg:rgba(96,165,250,0.12);"><i class="fa-solid fa-clock"></i></span>
+				<span class="stat-card-icon"><i class="fa-solid fa-clock"></i></span>
 				<span class="stat-card-label">Avg Time on Site</span>
 				<span class="stat-card-value" x-text="stats.avg_time_on_site_today ? formatDuration(stats.avg_time_on_site_today.value_seconds) : '—'"></span>
 				<span class="stat-card-delta" :class="stats.avg_time_on_site_today?.delta_pct > 0 ? 'is-up' : 'is-down'" x-text="formatDelta(stats.avg_time_on_site_today?.delta_pct)"></span>
 			</div>
 			<div class="stat-card" tabindex="0" data-tooltip="Share of today's visitors who left after viewing only one page, without any further interaction. Lower is generally better.">
-				<span class="stat-card-icon" style="--icon-color:#fb923c;--icon-bg:rgba(251,146,60,0.12);"><i class="fa-solid fa-door-open"></i></span>
+				<span class="stat-card-icon"><i class="fa-solid fa-door-open"></i></span>
 				<span class="stat-card-label">Bounce Rate Today</span>
 				<span class="stat-card-value" x-text="stats.bounce_rate_today ? stats.bounce_rate_today.value_pct.toFixed(1) + '%' : '—'"></span>
 				<span class="stat-card-delta" :class="stats.bounce_rate_today?.delta_pct > 0 ? 'is-down' : 'is-up'" x-text="formatDelta(stats.bounce_rate_today?.delta_pct)"></span>
 			</div>
 			<div class="stat-card" tabindex="0" data-tooltip="Percentage of visitors from the past week who came back and visited again, a signal of how sticky your site is.">
-				<span class="stat-card-icon" style="--icon-color:#a78bfa;--icon-bg:rgba(167,139,250,0.12);"><i class="fa-solid fa-arrow-rotate-left"></i></span>
+				<span class="stat-card-icon"><i class="fa-solid fa-arrow-rotate-left"></i></span>
 				<span class="stat-card-label">Retention Rate (7 days)</span>
 				<span class="stat-card-value" x-text="stats.retention_rate_7d ? stats.retention_rate_7d.value_pct.toFixed(1) + '%' : '—'"></span>
 				<span class="stat-card-delta" :class="stats.retention_rate_7d?.delta_pct > 0 ? 'is-up' : 'is-down'" x-text="formatDelta(stats.retention_rate_7d?.delta_pct) ? formatDelta(stats.retention_rate_7d?.delta_pct).replace('from yesterday', 'from prev 7 days') : ''"></span>
 			</div>
 			<div class="stat-card" tabindex="0" data-tooltip="Average number of pages a visitor views in a single session today. Higher usually means deeper engagement.">
-				<span class="stat-card-icon" style="--icon-color:#22d3ee;--icon-bg:rgba(34,211,238,0.12);"><i class="fa-solid fa-layer-group"></i></span>
+				<span class="stat-card-icon"><i class="fa-solid fa-layer-group"></i></span>
 				<span class="stat-card-label">Pages per Session</span>
 				<span class="stat-card-value" x-text="stats.pages_per_session_today ? stats.pages_per_session_today.value.toFixed(1) : '—'"></span>
 				<span class="stat-card-delta" :class="stats.pages_per_session_today?.delta_pct > 0 ? 'is-up' : 'is-down'" x-text="formatDelta(stats.pages_per_session_today?.delta_pct)"></span>
@@ -264,7 +463,7 @@
 					<div class="donut-legend">
 						<template x-for="src in trafficSources" :key="src.label">
 							<div class="donut-legend-item">
-								<span class="donut-legend-dot" :style="`background: ${src.color}`"></span>
+								<span class="donut-legend-dot" :data-cat="src.category"></span>
 								<span class="donut-legend-label" x-text="src.label"></span>
 								<span class="donut-legend-count" x-text="`${src.count} · ${src.pct}%`"></span>
 							</div>
@@ -286,7 +485,7 @@
 					<p class="gnat-empty">No data yet</p>
 				</template>
 				<template x-for="row in topPages.slice(0, 5)" :key="row.label">
-					<div class="breakdown-row breakdown-row-clickable" @click="openDetail('path', row.label)">
+					<div class="breakdown-row breakdown-row-clickable" @click="addFilter('path', row.label)">
 						<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
 						<span class="breakdown-row-label" x-text="row.label"></span>
 						<span class="breakdown-row-count" x-text="row.count"></span>
@@ -304,7 +503,7 @@
 					<p class="gnat-empty">No data yet</p>
 				</template>
 				<template x-for="row in topReferrers.slice(0, 5)" :key="row.label">
-					<div class="breakdown-row breakdown-row-clickable" @click="openDetail('referrer', row.label)">
+					<div class="breakdown-row breakdown-row-clickable" @click="addFilter('referrer', row.label)">
 						<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
 						<span class="breakdown-row-icon" :class="{ 'brand-badge-wrap': referrerIsBadge(row) }"><i :class="[referrerIcon(row), { 'brand-badge': referrerIsBadge(row) }]" :style="referrerIsBadge(row) ? '' : `color: ${referrerColor(row)}`"></i></span>
 						<span class="breakdown-row-label" x-text="row.label"></span>
@@ -346,7 +545,7 @@
 					<p class="gnat-empty">No data yet</p>
 				</template>
 				<template x-for="row in devices.slice(0, 5)" :key="row.type">
-					<div class="breakdown-row breakdown-row-clickable" @click="openDetail('device', row.type)">
+					<div class="breakdown-row breakdown-row-clickable" @click="addFilter('device', row.type)">
 						<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
 						<span class="breakdown-row-icon"><i :class="deviceIcon(row.type)" :style="`color: ${deviceColor(row.type)}`"></i></span>
 						<span class="breakdown-row-label" x-text="row.type || 'Unknown'"></span>
@@ -365,7 +564,7 @@
 					<p class="gnat-empty">No data yet</p>
 				</template>
 				<template x-for="row in browsers.slice(0, 5)" :key="row.name">
-					<div class="breakdown-row breakdown-row-clickable" @click="openDetail('browser', row.name)">
+					<div class="breakdown-row breakdown-row-clickable" @click="addFilter('browser', row.name)">
 						<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
 						<span class="breakdown-row-icon"><i :class="browserIcon(row.name)" :style="`color: ${browserColor(row.name)}`"></i></span>
 						<span class="breakdown-row-label" x-text="row.name"></span>
@@ -384,7 +583,7 @@
 					<p class="gnat-empty">No data yet</p>
 				</template>
 				<template x-for="row in os.slice(0, 5)" :key="row.name">
-					<div class="breakdown-row breakdown-row-clickable" @click="openDetail('os', row.name)">
+					<div class="breakdown-row breakdown-row-clickable" @click="addFilter('os', row.name)">
 						<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
 						<span class="breakdown-row-icon"><i :class="osIcon(row.name)" :style="`color: ${osColor(row.name)}`"></i></span>
 						<span class="breakdown-row-label" x-text="row.name"></span>
@@ -405,7 +604,7 @@
 				<template x-for="row in customEvents.slice(0, 5)" :key="row.label">
 					<div class="breakdown-row breakdown-row-clickable" @click="openEventDetail(row)">
 						<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
-						<span class="breakdown-row-icon"><i class="fa-solid fa-diamond" style="color:#f472b6"></i></span>
+						<span class="breakdown-row-icon"><i class="fa-solid fa-diamond"></i></span>
 						<span class="breakdown-row-label" x-text="row.label"></span>
 						<span class="breakdown-row-count" x-text="row.count"></span>
 					</div>
@@ -414,6 +613,7 @@
 
 		</div>
 
+		</div>
 		</div>
 		<!-- =========================== END OVERVIEW =========================== -->
 
@@ -505,14 +705,191 @@
 		</div>
 		<!-- ========================== END RETENTION ============================ -->
 
+		<!-- ============================ BOTS & AI ============================== -->
+		<div x-show="activeTab === 'bots'">
+
+			<template x-if="botsLoading && !bots">
+				<p class="gnat-empty">Loading…</p>
+			</template>
+
+			<template x-if="bots">
+				<div :style="botsLoading ? 'opacity:.55' : ''">
+
+					<div class="bot-notice" x-show="!bots.server_ingest">
+						<strong>Crawlers are mostly invisible right now.</strong>
+						Bots like GPTBot and ClaudeBot read your pages without running the tracker script, so only bots that run JavaScript appear here.
+						To see the rest, set <code>GNAT_SERVER_KEY</code> and have your site's server report requests to <code>/api/server-event</code>.
+					</div>
+
+					<div class="stat-grid">
+						<div class="stat-card" tabindex="0" data-tooltip="Requests from AI crawlers and AI assistants fetching pages on a person's behalf, in the selected range.">
+							<span class="stat-card-icon"><i class="fa-solid fa-robot"></i></span>
+							<span class="stat-card-label">AI Hits</span>
+							<span class="stat-card-value" x-text="bots.ai_hits"></span>
+						</div>
+						<div class="stat-card" tabindex="0" data-tooltip="Every request from a bot that identified itself: AI, search engines, scrapers, scanners and monitors. These never count toward your normal visitor numbers.">
+							<span class="stat-card-icon"><i class="fa-solid fa-spider"></i></span>
+							<span class="stat-card-label">All Bot Hits</span>
+							<span class="stat-card-value" x-text="bots.total_hits"></span>
+						</div>
+						<div class="stat-card" tabindex="0" data-tooltip="Number of different named bots seen in the selected range.">
+							<span class="stat-card-icon"><i class="fa-solid fa-fingerprint"></i></span>
+							<span class="stat-card-label">Named Bots</span>
+							<span class="stat-card-value" x-text="bots.identified_bots"></span>
+						</div>
+						<div class="stat-card" tabindex="0" data-tooltip="Visitors that claim to be a normal browser but behave like a script. These are still counted in your normal visitor numbers.">
+							<span class="stat-card-icon"><i class="fa-solid fa-triangle-exclamation"></i></span>
+							<span class="stat-card-label">Suspected Visitors</span>
+							<span class="stat-card-value" x-text="bots.suspected_visitors"></span>
+							<span class="stat-card-delta" x-text="bots.suspected_pct + '% of ' + bots.total_visitors + ' visitors'"></span>
+						</div>
+					</div>
+
+					<!-- daily timeline -->
+					<div class="gnat-section gnat-panel" x-show="bots.total_hits > 0">
+						<div class="gnat-section-head">
+							<h2 class="gnat-section-title">Bot Hits per Day</h2>
+							<span class="bot-legend"><i class="bot-swatch is-ai"></i>AI <i class="bot-swatch is-other"></i>Other</span>
+						</div>
+						<div class="bot-bars">
+							<template x-for="bar in botTimelineBars" :key="bar.date">
+								<div class="bot-bar-col" :title="bar.date + ': ' + bar.ai + ' AI, ' + bar.other + ' other'">
+									<div class="bot-bar-stack">
+										<div class="bot-bar-seg is-other" :style="`height:${bar.otherH}%`"></div>
+										<div class="bot-bar-seg is-ai" :style="`height:${bar.aiH}%`"></div>
+									</div>
+								</div>
+							</template>
+						</div>
+					</div>
+
+					<template x-if="bots.total_hits === 0">
+						<p class="gnat-empty">No bots have identified themselves in this range</p>
+					</template>
+
+					<!-- named bots -->
+					<div class="gnat-section gnat-panel" x-show="bots.agents.length > 0">
+						<h2 class="gnat-section-title">Bots</h2>
+						<template x-for="(agent, aIdx) in bots.agents" :key="agent.name + agent.class + aIdx">
+							<div class="bot-agent-row">
+								<div class="bot-agent-main">
+									<span class="bot-agent-name" x-text="agent.name"></span>
+									<span class="bot-class-badge" :style="`--badge:${botClassColor(agent.class)}`" x-text="botClassLabel(agent.class)"></span>
+								</div>
+								<div class="bot-agent-meta">
+									<span x-text="agent.paths + (agent.paths === 1 ? ' page' : ' pages')"></span>
+									<span>·</span>
+									<span x-text="'last ' + agent.last_seen"></span>
+								</div>
+								<span class="bot-agent-hits" x-text="agent.hits"></span>
+							</div>
+						</template>
+					</div>
+
+					<!-- breakdowns -->
+					<div class="gnat-section gnat-panel" x-show="bots.classes.length > 0">
+						<h2 class="gnat-section-title">Bot Types</h2>
+						<template x-for="row in bots.classes" :key="row.value">
+							<div class="breakdown-row">
+								<div class="breakdown-row-bar" :style="`width:${row.pct}%`"></div>
+								<span class="breakdown-row-label" x-text="botClassLabel(row.value)"></span>
+								<span class="breakdown-row-count" x-text="row.count"></span>
+							</div>
+						</template>
+					</div>
+
+					<div class="gnat-section gnat-panel" x-show="bots.paths.length > 0">
+						<h2 class="gnat-section-title">Most Requested by Bots</h2>
+						<template x-for="row in bots.paths" :key="row.value">
+							<div class="breakdown-row">
+								<div class="breakdown-row-bar" :style="`width:${row.pct}%`"></div>
+								<span class="breakdown-row-label" x-text="row.value"></span>
+								<span class="breakdown-row-count" x-text="row.count"></span>
+							</div>
+						</template>
+					</div>
+
+					<div class="gnat-section gnat-panel" x-show="bots.countries.length > 0">
+						<h2 class="gnat-section-title">Bot Countries</h2>
+						<template x-for="row in bots.countries" :key="row.value">
+							<div class="breakdown-row">
+								<div class="breakdown-row-bar" :style="`width:${row.pct}%`"></div>
+								<span class="breakdown-row-label" x-text="detailFilterLabel('country', row.value)"></span>
+								<span class="breakdown-row-count" x-text="row.count"></span>
+							</div>
+						</template>
+					</div>
+
+					<!-- suspected human-looking visitors -->
+					<div class="gnat-section gnat-panel">
+						<h2 class="gnat-section-title" tabindex="0" data-tooltip="Visitors that look like normal browsers but behave like scripts. A visitor is listed only when at least two signals agree, because each one alone has innocent explanations.">Suspected Visitors</h2>
+						<p class="bot-help">Scored from datacenter IPs, missing leave signals, 1-second exits and many visitors sharing one IP. Still included in your normal statistics.</p>
+						<template x-if="bots.suspected.length === 0">
+							<p class="gnat-empty">No suspicious visitors in this range</p>
+						</template>
+						<template x-if="bots.suspected_countries.length > 0">
+							<div class="bot-country-chips">
+								<template x-for="row in bots.suspected_countries" :key="row.value">
+									<span class="bot-chip"><span x-text="detailFilterLabel('country', row.value)"></span> <strong x-text="row.count"></strong></span>
+								</template>
+							</div>
+						</template>
+						<template x-for="(v, vIdx) in bots.suspected" :key="v.id + v.first_seen + vIdx">
+							<div class="detail-visit">
+								<div class="detail-visit-top">
+									<span class="detail-visit-time" x-text="v.first_seen"></span>
+									<span class="detail-visit-duration" x-text="'score ' + v.score"></span>
+								</div>
+								<div class="detail-visit-path" x-text="v.id + ' · ' + v.views + (v.views === 1 ? ' view' : ' views')"></div>
+								<div class="detail-visit-meta">
+									<span x-text="detailFilterLabel('country', v.country) || 'Unknown'"></span>
+									<span>·</span>
+									<span x-text="v.device || 'unknown'"></span>
+									<span>·</span>
+									<span x-text="v.browser || 'unknown'"></span>
+								</div>
+								<div class="bot-reasons">
+									<template x-for="reason in v.reasons" :key="reason">
+										<span class="bot-reason" x-text="reason"></span>
+									</template>
+								</div>
+							</div>
+						</template>
+					</div>
+
+					<!-- recent hits -->
+					<div class="gnat-section gnat-panel" x-show="bots.recent.length > 0">
+						<h2 class="gnat-section-title">Recent Bot Hits</h2>
+						<template x-for="(hit, hIdx) in bots.recent" :key="hit.timestamp + hit.path + hIdx">
+							<div class="detail-visit">
+								<div class="detail-visit-top">
+									<span class="detail-visit-time" x-text="hit.timestamp"></span>
+									<span class="bot-class-badge" :style="`--badge:${botClassColor(hit.class)}`" x-text="botClassLabel(hit.class)"></span>
+								</div>
+								<div class="detail-visit-path" x-text="hit.name + ' → ' + (hit.path || '/')"></div>
+								<div class="detail-visit-meta">
+									<span x-text="detailFilterLabel('country', hit.country) || 'Unknown'"></span>
+									<span>·</span>
+									<span x-text="hit.source === 'server' ? 'reported by server' : 'ran the tracker'"></span>
+									<template x-if="hit.data_center"><span>· datacenter IP</span></template>
+								</div>
+							</div>
+						</template>
+					</div>
+
+				</div>
+			</template>
+		</div>
+		<!-- ========================== END BOTS & AI ============================ -->
+
 		<!-- ============================== EXPORT =============================== -->
 		<div x-show="activeTab === 'export'">
 
 			<div class="gnat-section gnat-panel">
 				<h2 class="gnat-section-title">Export Data</h2>
 				<p class="export-copy">
-					Exports everything shown for the currently selected date range
-					(<strong x-text="customRangeLabel !== 'Custom' ? customRangeLabel : (range + ' days')"></strong>)
+					Exports everything shown for <strong x-text="site || 'this site'"></strong> over the currently selected date range
+			(<strong x-text="customRangeLabel !== 'Custom' ? customRangeLabel : (range + ' days')"></strong>)
 					as a single file: stats, visitors over time, traffic sources, top pages,
 					top referrers, countries, devices, browsers, custom events, funnels, and retention.
 					Change the range at the top of the page before exporting to change what's included.
@@ -550,8 +927,10 @@
 				<p class="export-copy">
 					Gnat ships with a built-in MCP server so AI agents can query your
 					analytics directly — traffic overview, custom events, funnels,
-					retention, and live visitors. Generate a token below, then connect
-					using either the static URL or the header-based config.
+					retention, and live visitors. With several sites tracked, agents pick
+			one with the <code>site</code> argument (<code>list_sites</code> shows the
+			options). Generate a token below, then connect using either the static
+			URL or the header-based config.
 				</p>
 
 				<!-- No token yet -->
@@ -662,9 +1041,11 @@ and top referrers for the last 7 days."</code></pre>
 					previews.
 				</p>
 				<p class="about-body">
-					Gnat is built for one site per instance, matching the single-binary model.
-					Features that only make sense once a team or several properties are involved
-					are being tracked separately rather than bolted onto the core tool.
+					One Gnat can track several sites. List them in <code>GNAT_SITES</code>,
+					separated by commas, and switch between them from the menu at the top.
+					Each site keeps its own stats, funnels and bot data. Features that only
+					make sense once a team is involved are tracked separately rather than
+					bolted onto the core tool.
 				</p>
 
 				<div class="about-roadmap">
@@ -674,10 +1055,6 @@ and top referrers for the last 7 days."</code></pre>
 						what's already in the binary today.
 					</p>
 					<ul class="about-roadmap-list">
-						<li>
-							<i class="fa-solid fa-globe"></i>
-							<span><strong>Multi-site management.</strong> One dashboard across several properties, instead of one instance per site.</span>
-						</li>
 						<li>
 							<i class="fa-solid fa-users"></i>
 							<span><strong>SSO and team access control.</strong> Real accounts and roles, instead of one shared API key for everyone.</span>
@@ -762,7 +1139,7 @@ and top referrers for the last 7 days."</code></pre>
 							<span class="breakdown-row-icon" :class="{ 'brand-badge-wrap': referrerIsBadge(row) }"><i :class="[referrerIcon(row), { 'brand-badge': referrerIsBadge(row) }]" :style="referrerIsBadge(row) ? '' : `color: ${referrerColor(row)}`"></i></span>
 						</template>
 						<template x-if="modalKind === 'events'">
-							<span class="breakdown-row-icon"><i class="fa-solid fa-diamond" style="color:#f472b6"></i></span>
+							<span class="breakdown-row-icon"><i class="fa-solid fa-diamond"></i></span>
 						</template>
 						<span class="breakdown-row-label" x-text="row.name || row.label || row.type || row.path"></span>
 						<template x-if="modalKind === 'countries'">
@@ -917,132 +1294,69 @@ and top referrers for the last 7 days."</code></pre>
 			</div>
 		</div>
 	</div>
+	</div>
 
-	<!-- drill-down: any combination of page / country / referrer / device / browser / os / event -->
-	<div class="modal-backdrop" x-show="detailOpen" x-cloak @click.self="closeDetail()" @keydown.escape.window="closeDetail()">
-		<div class="modal-panel detail-panel" x-show="detailOpen" x-transition>
+	<!-- filter sheet: pick a field, then tick any number of values -->
+	<div class="modal-backdrop" x-show="filterSheetOpen" x-cloak @click.self="closeFilterSheet()" @keydown.escape.window="closeFilterSheet()">
+		<div class="modal-panel filter-sheet" x-show="filterSheetOpen" x-transition>
 			<div class="modal-head">
-				<span class="modal-title">Drill-down</span>
-				<button class="modal-close" @click="closeDetail()" aria-label="Close">
+				<div class="filter-sheet-title">
+					<button class="filter-back" x-show="filterSheetStep === 'values'" @click="filterSheetStep = 'dims'" aria-label="Back to fields"><i class="fa-solid fa-chevron-left"></i></button>
+					<span class="modal-title" x-text="filterSheetStep === 'dims' ? 'Add a filter' : detailDimLabel(filterDraftDim)"></span>
+				</div>
+				<button class="modal-close" @click="closeFilterSheet()" aria-label="Close">
 					<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 						<line x1="18" y1="6" x2="6" y2="18"/>
 						<line x1="6" y1="6" x2="18" y2="18"/>
 					</svg>
 				</button>
 			</div>
-			<div class="modal-body">
-				<!-- active filters: click × to drop one -->
-				<div class="detail-chips">
-					<template x-for="chip in detailFilterEntries()" :key="chip.dim">
-						<span class="detail-chip">
-							<span class="detail-chip-dim" x-text="detailDimLabel(chip.dim)"></span>
-							<span class="detail-chip-value" x-text="chip.label"></span>
-							<button class="detail-chip-x" @click="removeDetailFilter(chip.dim)" :aria-label="'Remove ' + detailDimLabel(chip.dim) + ' filter'">×</button>
-						</span>
+
+			<div class="modal-body filter-sheet-body">
+				<!-- step 1: pick a field -->
+				<div class="filter-dims" x-show="filterSheetStep === 'dims'">
+					<template x-for="d in filterDims()" :key="d.dim">
+						<button class="filter-dim-tile" @click="chooseFilterDim(d.dim)">
+							<span class="filter-dim-icon" :style="`--tile-color:${d.color}`"><i :class="d.icon"></i></span>
+							<span class="filter-dim-label" x-text="d.label"></span>
+							<span class="filter-dim-hint" x-text="d.hint"></span>
+							<span class="filter-dim-active" x-show="d.active > 0" x-text="d.active + ' selected'"></span>
+						</button>
 					</template>
 				</div>
 
-				<template x-if="detailLoading && !detail">
-					<p class="gnat-empty">Loading…</p>
-				</template>
-
-				<template x-if="detail">
-					<div :style="detailLoading ? 'opacity:.55' : ''">
-						<!-- headline numbers -->
-						<div class="detail-stats">
-							<div class="detail-stat"><span class="detail-stat-num" x-text="detail.visitors"></span><span class="detail-stat-label">Visitors</span></div>
-							<div class="detail-stat"><span class="detail-stat-num" x-text="detail.views"></span><span class="detail-stat-label">Views</span></div>
-							<div class="detail-stat"><span class="detail-stat-num" x-text="formatAvgDuration(detail.avg_seconds)"></span><span class="detail-stat-label">Avg time</span></div>
-							<div class="detail-stat"><span class="detail-stat-num" x-text="detail.event_count"></span><span class="detail-stat-label">Events</span></div>
-						</div>
-
-						<template x-if="detail.views === 0">
-							<p class="gnat-empty">No visits match these filters in the selected range</p>
-						</template>
-
-						<!-- value/count breakdowns: countries, referrers, devices, browsers, OS -->
-						<template x-for="section in detailSections" :key="section.dim">
-							<div class="event-detail-property" x-show="section.rows.length > 0">
-								<h3 class="event-detail-property-name" x-text="section.title"></h3>
-								<template x-for="row in section.rows" :key="section.dim + row.value">
-									<div class="breakdown-row breakdown-row-clickable" @click="drillDetail(section.dim, row.value)">
-										<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
-										<template x-if="section.dim === 'country'">
-											<span class="breakdown-row-icon flag-icon">
-												<img :src="countryFlagUrl(row.value)" :alt="row.value" class="flag-img" loading="lazy" @error="$el.style.display='none'; $el.nextElementSibling.style.display='inline'" />
-												<span class="flag-emoji-fallback" x-text="countryFlagEmoji(row.value)" style="display:none;"></span>
-											</span>
-										</template>
-										<template x-if="section.dim !== 'country'">
-											<span class="breakdown-row-icon"><i :class="detailRowIcon(section.dim, row.value).cls" :style="`color: ${detailRowIcon(section.dim, row.value).color}`"></i></span>
-										</template>
-										<span class="breakdown-row-label" x-text="detailFilterLabel(section.dim, row.value)"></span>
-										<span class="breakdown-row-count" x-text="row.count"></span>
-									</div>
+				<!-- step 2: tick values -->
+				<div x-show="filterSheetStep === 'values'">
+					<input class="filter-search" type="search" x-model="filterSearch"
+						:placeholder="filterDraftDim === 'path' ? 'Search or type a path, e.g. /blog/*' : 'Search or type a value'"
+						@keydown.enter.prevent="addCustomDraftValue()" autocomplete="off" autocapitalize="off" spellcheck="false" />
+					<button class="filter-custom-row" x-show="filterCustomCandidate" @click="addCustomDraftValue()">
+						<i class="fa-solid fa-plus"></i> Add “<span x-text="filterCustomCandidate"></span>”
+					</button>
+					<p class="filter-sheet-hint" x-show="filterDraftDim === 'path'">End a path with * to match everything that starts with it, like /blog/*</p>
+					<div class="filter-options">
+						<template x-for="row in filterSheetRows" :key="row.value">
+							<label class="filter-option" :class="filterDraftSelected.includes(row.value) && 'is-selected'">
+								<input type="checkbox" :checked="filterDraftSelected.includes(row.value)" @change="toggleDraftValue(row.value)" />
+								<span class="filter-check"></span>
+								<template x-if="filterDraftDim === 'country'">
+									<img :src="countryFlagUrl(row.value)" alt="" class="flag-img" loading="lazy" @error="$el.style.display='none'" />
 								</template>
-							</div>
+								<span class="filter-option-label" x-text="row.label"></span>
+								<span class="filter-option-count" x-show="row.count !== null && row.count !== undefined" x-text="row.count"></span>
+							</label>
 						</template>
-
-						<!-- pages -->
-						<div class="event-detail-property" x-show="detail.pages && detail.pages.length > 0">
-							<h3 class="event-detail-property-name">Pages</h3>
-							<template x-for="page in toBreakdownRows(detail.pages || [], 'path', 'views')" :key="page.path">
-								<div class="breakdown-row breakdown-row-clickable" @click="drillDetail('path', page.path)">
-									<div class="breakdown-row-bar" :style="`width: ${page.pct}%`"></div>
-									<span class="breakdown-row-label" x-text="page.path"></span>
-									<span class="detail-row-meta" x-text="formatAvgDuration(page.avg_seconds)"></span>
-									<span class="breakdown-row-count" x-text="page.views + ' views'"></span>
-								</div>
-							</template>
-						</div>
-
-						<!-- custom events -->
-						<div class="event-detail-property" x-show="detail.events && detail.events.length > 0">
-							<h3 class="event-detail-property-name">Custom Events</h3>
-							<template x-for="ev in toBreakdownRows(detail.events || [], 'name', 'count')" :key="ev.name">
-								<div class="breakdown-row breakdown-row-clickable" @click="drillDetail('event', ev.name)">
-									<div class="breakdown-row-bar" :style="`width: ${ev.pct}%`"></div>
-									<span class="breakdown-row-icon"><i class="fa-solid fa-diamond" style="color:#f472b6"></i></span>
-									<span class="breakdown-row-label" x-text="ev.name"></span>
-									<span class="detail-row-meta" x-text="ev.visitors + (ev.visitors === 1 ? ' visitor' : ' visitors')"></span>
-									<span class="breakdown-row-count" x-text="ev.count"></span>
-								</div>
-							</template>
-						</div>
-
-						<!-- individual visits: time, duration, referrer, device, browser -->
-						<div class="event-detail-property" x-show="detail.visits && detail.visits.length > 0">
-							<h3 class="event-detail-property-name">Recent Visits</h3>
-							<template x-for="(visit, vIdx) in detail.visits || []" :key="visit.distinct_id + visit.timestamp + vIdx">
-								<div class="detail-visit">
-									<div class="detail-visit-top">
-										<span class="detail-visit-time" x-text="visit.timestamp"></span>
-										<span class="detail-visit-duration" x-text="formatShortDuration(visit.timespent_seconds)"></span>
-									</div>
-									<div class="detail-visit-path" x-text="visit.path"></div>
-									<div class="detail-visit-meta">
-										<span x-text="detailFilterLabel('country', visit.country) || 'Unknown'"></span>
-										<span>·</span>
-										<span x-text="visit.referrer"></span>
-										<span>·</span>
-										<span x-text="visit.device || 'unknown'"></span>
-										<span>·</span>
-										<span x-text="visit.browser || 'unknown'"></span>
-										<span>·</span>
-										<span x-text="visit.os || 'unknown'"></span>
-									</div>
-								</div>
-							</template>
-						</div>
+						<p class="gnat-empty" x-show="filterSheetRows.length === 0 && !filterCustomCandidate">Nothing to pick yet. Type a value to add it.</p>
 					</div>
-				</template>
+				</div>
+			</div>
 
-				<template x-if="!detailLoading && !detail">
-					<p class="gnat-empty">Couldn’t load this drill-down</p>
-				</template>
+			<div class="filter-sheet-foot" x-show="filterSheetStep === 'values'">
+				<button class="filter-foot-clear" @click="filterDraftSelected = []" x-show="filterDraftSelected.length > 0">Clear</button>
+				<button class="filter-foot-apply" @click="applyFilterSheet()"
+					x-text="filterDraftSelected.length ? 'Apply (' + filterDraftSelected.length + ')' : ((detailFilters[filterDraftDim] || []).length ? 'Remove filter' : 'Apply')"></button>
 			</div>
 		</div>
-	</div>
 	</div>
 
 	<div class="modal-backdrop" x-show="funnelManagerOpen" x-cloak @click.self="closeFunnelManager()" @keydown.escape.window="closeFunnelManager()">

@@ -33,6 +33,11 @@ type eventSeriesPoint struct {
 // drilling into a specific event's trend.
 func EventsHandler(db *gorm.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		db, siteOK := siteScoped(db, w, r)
+		if !siteOK {
+			return
+		}
+
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return

@@ -25,7 +25,7 @@ Gnat is a single Go binary for self-hosted web analytics. No Docker, no multi-se
 
 Existing self-hosted tools force a tradeoff. Gnat aims for analytical depth in a single binary, plus an MCP layer for querying analytics via AI agents.
 
-Gnat is built for one site per instance, matching the single-binary model. Features that only make sense once a team or several properties are involved (multi-site management, SSO, audit logs) are tracked separately on the roadmap rather than bolted onto the core tool.
+One Gnat can track several sites: list them in `GNAT_SITES` and switch between them from the menu at the top of the dashboard. Each site keeps its own stats, funnels and bot data. Features that only make sense once a team is involved (SSO, audit logs) are tracked separately on the roadmap rather than bolted onto the core tool.
 
 ## Usage
 
@@ -72,10 +72,10 @@ Gnat is configured entirely through environment variables, no config file. Creat
 GNAT_API_KEY=generate-a-random-secret-here
 GNAT_DASHBOARD_PASSWORD=another-random-secret
 
-# --- The one site this instance tracks. This is the domain of the
-# site sending events (e.g. your portfolio, your app), not the domain
-# gnat itself is hosted on. Gnat supports a single site per instance
-# right now; multi-site support is planned but not yet available. ---
+# --- The sites this instance tracks, separated by commas. These are the
+# domains of the sites sending events (e.g. your portfolio, your app),
+# not the domain gnat itself is hosted on. Events from any other
+# domain are ignored. The first site listed is the default. ---
 GNAT_SITES=example.com
 
 # --- Where gnat itself is reachable. Used for links the dashboard
@@ -167,8 +167,11 @@ Every setting is an environment variable. There is no YAML or JSON config file, 
 | `GNAT_DB_SSLMODE` | `disable` | Postgres only |
 | `GNAT_DB_MAX_CONNS` | none | Caps how many database connections Gnat keeps open. Useful on hosted Postgres with a low connection limit, such as a small Neon compute |
 | `GNAT_API_KEY` | required | Authorizes writes to `/api/event`, also the `data-site-key` value the tracker script uses |
+| `GNAT_AUTO_UPDATE` | `false` | How Gnat reacts to new releases. `false` only shows a notice in the dashboard. `true` installs each new release by itself and restarts. A version such as `v1.2.3` pins Gnat to exactly that version: it upgrades or downgrades to reach it, and only shows a notice about anything newer. See [Updating](#updating) |
+| `GNAT_SERVER_KEY` | none | Optional secret (16+ characters, different from `GNAT_API_KEY`) that enables `/api/server-event`, which your own server calls to report crawler requests. Never put it in a browser |
+| `GNAT_IP_HEADER` | auto | Where the visitor IP comes from. Auto trusts `CF-Connecting-IP`, then `True-Client-IP`, then the last `X-Forwarded-For` entry. Set `remote` if Gnat is exposed directly to the internet, or a header name your proxy always overwrites |
 | `GNAT_DASHBOARD_PASSWORD` | required | Gates the dashboard and all `/api/stats` and `/api/export` endpoints |
-| `GNAT_SITES` | required | The single domain this instance tracks. Multi-site is planned but not yet supported |
+| `GNAT_SITES` | required | The domains this instance tracks, comma-separated (`example.com,blog.example.com`). Names are matched in lower case against the `Origin` of incoming events. The first one is the dashboard's default. Removing a site from the list stops it accepting events and hides it from the dashboard, but keeps its data; listing it again brings everything back |
 
 ### Choosing a database
 
@@ -232,11 +235,27 @@ Everything runs in one process:
 
 Nothing below exists yet. Listed here so it is clear what is planned versus what is already in the binary today.
 
-- **Multi-site management.** One dashboard across several properties, instead of one instance per site.
 - **SSO and team access control.** Real accounts and roles, instead of one shared password for everyone.
 - **Managed hosting.** For anyone who wants Gnat without running and maintaining the binary themselves.
 - **Audit logs.** A record of who exported data and who changed configuration, once more than one person has access.
 - **Postgres and full multi-driver test coverage in CI**, alongside the SQLite and MySQL paths already covered.
+
+## Updating
+
+Gnat checks GitHub for a new release shortly after it starts and every six hours after that. When one exists, the dashboard shows a notice above the tabs with a link to download it.
+
+`GNAT_AUTO_UPDATE` decides what happens next:
+
+- `false` (the default): only the notice.
+- `true`: Gnat downloads the new release, checks its SHA-256 against the release's `checksums.txt`, swaps its own binary, and restarts into it. The old binary stays next to it as `gnat.old`, so a bad release can be rolled back by renaming it back.
+- `v1.2.3`: pinned. Gnat moves to exactly that version, upgrading or downgrading, and stays there. It still shows a notice when something newer exists.
+
+Things to know:
+
+- Self-update replaces the binary on disk, so Gnat needs write access to its own folder. On Windows it installs the new binary and asks you to restart it.
+- In Docker, Render and similar hosts the file system is rebuilt on every deploy, so a self-installed update is lost on the next redeploy. Update the image or the deploy instead and use the notice.
+- Builds made with `go run` or `go build` report `dev` and never check for updates. Android (Termux) builds show the notice but must be updated by hand.
+- Going back to an older version does not undo database changes a newer version made. Gnat only ever adds tables and columns, so older versions keep working, but they won't use the newer data.
 
 ## License
 

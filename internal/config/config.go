@@ -54,6 +54,27 @@ type Config struct {
 	// rotating one never affects the other.
 	DashboardPassword string
 
+	// ServerKey authorizes /api/server-event, the endpoint a site's own
+	// server calls to report requests (crawlers never run the tracker
+	// script, so only the server sees them). It is a secret that lives in
+	// server environment variables and is never shipped to a browser,
+	// unlike APIKey, which is public by design. Optional: when empty the
+	// endpoint is disabled.
+	ServerKey string
+
+	// IPHeader controls where the client IP comes from. Empty means
+	// auto (CF-Connecting-IP, then True-Client-IP, then the last
+	// X-Forwarded-For entry, then the socket address). "remote" uses
+	// only the socket address, for gnat exposed directly to the internet.
+	// Any other value names a single trusted header, e.g. "Fly-Client-IP".
+	IPHeader string
+
+	// AutoUpdate is the raw GNAT_AUTO_UPDATE value: "true" follows the
+	// latest release, "false" (or unset) only shows a notice, and a
+	// version such as "v1.2.3" pins Gnat to exactly that version. It's
+	// parsed by update.ParsePolicy.
+	AutoUpdate string
+
 	// Sites is the operator-controlled allowlist of domains permitted
 	// to send events, e.g. "example.com,app.example.com". Incoming
 	// events are matched against this list via the Origin header; any
@@ -104,6 +125,9 @@ func Load() (*Config, error) {
 		},
 		APIKey:            os.Getenv("GNAT_API_KEY"),
 		DashboardPassword: os.Getenv("GNAT_DASHBOARD_PASSWORD"),
+		ServerKey:         os.Getenv("GNAT_SERVER_KEY"),
+		IPHeader:          strings.TrimSpace(os.Getenv("GNAT_IP_HEADER")),
+		AutoUpdate:        strings.TrimSpace(os.Getenv("GNAT_AUTO_UPDATE")),
 		Sites:             parseSites(os.Getenv("GNAT_SITES")),
 		aiAPIKey:          os.Getenv("GNAT_AI_API_KEY"),
 	}
@@ -139,17 +163,21 @@ func envInt(key string, def int) int {
 }
 
 // parseSites splits a comma-separated domain list into a clean slice,
-// trimming whitespace and dropping empty entries (e.g. from trailing
-// commas or accidental double commas).
+// trimming whitespace, lower-casing, and dropping empty or repeated
+// entries (e.g. from trailing commas or accidental double commas).
 func parseSites(raw string) []string {
 	if raw == "" {
 		return nil
 	}
 	parts := strings.Split(raw, ",")
 	sites := make([]string, 0, len(parts))
+	seen := make(map[string]bool, len(parts))
 	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
+		// Lower-cased because ingest matches the browser's Origin host,
+		// which is always lower-case, against these names.
+		p = strings.ToLower(strings.TrimSpace(p))
+		if p != "" && !seen[p] {
+			seen[p] = true
 			sites = append(sites, p)
 		}
 	}
@@ -168,6 +196,14 @@ func (c *Config) validate() error {
 	}
 	if c.DashboardPassword == "" {
 		return fmt.Errorf("GNAT_DASHBOARD_PASSWORD must be set")
+	}
+	if c.ServerKey != "" {
+		if len(c.ServerKey) < 16 {
+			return fmt.Errorf("GNAT_SERVER_KEY must be at least 16 characters")
+		}
+		if c.ServerKey == c.APIKey {
+			return fmt.Errorf("GNAT_SERVER_KEY must differ from GNAT_API_KEY: one is public, the other is a secret")
+		}
 	}
 	if len(c.Sites) == 0 {
 		return fmt.Errorf("GNAT_SITES must be set to at least one domain (comma-separated for more), e.g. GNAT_SITES=example.com")

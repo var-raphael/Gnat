@@ -90,6 +90,12 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: Generate checksums
+        # The in-app updater refuses to install a release it can't verify,
+        # so every release publishes a SHA-256 for each archive.
+        working-directory: artifacts
+        run: sha256sum gnat-*.tar.gz gnat-*.zip > checksums.txt
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:

@@ -21,6 +21,9 @@ function freshCanvas(oldCanvas) {
 function gnatDashboard() {
 	return {
 		theme: "dark",
+		sites: [], // every tracked site, from /api/sites; the first one is the server's default
+		site: "", // domain whose numbers are on screen ("" until /api/sites answers)
+		siteMenuOpen: false,
 		range: "7", // "7" | "30" | "90" | "custom"
 		activeTab: "overview", // overview | funnels | retention
 
@@ -90,12 +93,25 @@ function gnatDashboard() {
 		eventDetailOpen: false,
 		eventDetail: null, // the customEvents row (with .properties) currently shown
 
-		// generic drill-down (page / country / referrer / device / browser / os / event)
-		detailOpen: false,
+		// global filter (page / country / referrer / device / browser / os / event)
 		detailLoading: false,
+		filterSheetOpen: false, // the "+ Filter" bottom sheet
+		filterSheetStep: "dims", // "dims" (pick a field) | "values" (pick its values)
+		filterDraftDim: "path", // field being edited in the sheet
+		filterDraftSelected: [], // values ticked in the sheet, not yet applied
+		filterSearch: "", // search box text in the sheet
 		detail: null, // payload from /api/stats/detail, or null while loading/closed
-		detailFilters: {}, // active filters, e.g. { path: "/blog/x", country: "NG" }
+		detailFilters: {}, // active filters, each field holding any number of values, e.g. { path: ["/blog/x"], country: ["NG", "GH"] }
 		_detailReq: 0, // guards against out-of-order responses
+		detailBarIndex: null, // bar tapped in the filtered timeline, or null
+
+		// new-release notice (from /api/dashboard/update)
+		updateInfo: null,
+		updateDismissedKey: localStorage.getItem("_gnat_update_dismissed") || "",
+
+		// Bots & AI tab
+		bots: null, // payload from /api/stats/bots, or null before the tab is first opened
+		botsLoading: false,
 
 		// export
 		exportFormat: "csv", // "csv" | "json" | "jsonl"
@@ -120,6 +136,8 @@ function gnatDashboard() {
 			this.authenticated = !!(session && session.authenticated);
 
 			if (this.authenticated) {
+				this.restoreFiltersFromURL();
+				await this.loadSites();
 				this.loadAll();
 				this.startPolling();
 			} else {
@@ -155,6 +173,7 @@ function gnatDashboard() {
 				this.loginPassword = "";
 				if (res.ok) {
 					this.authenticated = true;
+					await this.loadSites();
 					this.loadAll();
 					this.startPolling();
 				} else {
@@ -184,9 +203,86 @@ function gnatDashboard() {
 		toggleTheme() {
 			this.theme = this.theme === "dark" ? "light" : "dark";
 			localStorage.setItem("_gnat_theme", this.theme);
-			if (chartRegistry.visitors) this.renderChart();
-			if (chartRegistry.donut) this.renderDonut();
-			if (chartRegistry.retention) this.renderRetentionChart();
+			// Charts read their colors from the theme's CSS variables, so
+			// they have to redraw after Alpine has applied the new theme.
+			this.$nextTick(() => {
+				if (chartRegistry.visitors) this.renderChart();
+				if (chartRegistry.donut) this.renderDonut();
+				if (chartRegistry.retention) this.renderRetentionChart();
+			});
+		},
+
+		// ---- sites -------------------------------------------------------
+
+		async loadSites() {
+			const rows = await this.fetchJSON("/api/sites");
+			this.sites = Array.isArray(rows) ? rows : [];
+			const saved = localStorage.getItem("_gnat_site");
+			// Falls back to the first site (the server's default) when the
+			// remembered one is no longer tracked.
+			const known = this.sites.some((s) => s.name === saved);
+			this.site = known ? saved : this.sites[0]?.name || "";
+			this.syncTitle();
+		},
+
+		setSite(name) {
+			this.siteMenuOpen = false;
+			if (!name || name === this.site) return;
+			this.site = name;
+			localStorage.setItem("_gnat_site", name);
+			this.syncTitle();
+			this.resetSiteData();
+			this.loadAll();
+		},
+
+		// Drops everything that belonged to the previous site, so none of
+		// it is shown under the new name while the new numbers load.
+		// Several loaders keep the old data when a request fails, which
+		// is right for a refresh but wrong across sites.
+		resetSiteData() {
+			this.clearFilters();
+			this.stats = {};
+			this.visitorsOverTime = { points: [] };
+			this.trafficSources = [];
+			this.topPages = [];
+			this.topReferrers = [];
+			this.countries = [];
+			this.devices = [];
+			this.browsers = [];
+			this.os = [];
+			this.customEvents = [];
+			this.liveVisitors = [];
+			this.expandedLiveGroups = [];
+			this.funnels = [];
+			this.funnelDefs = [];
+			this.selectedFunnelId = null;
+			this.availableEventNames = [];
+			this.retention = { points: [] };
+			this.bots = null;
+			this.eventDetail = null;
+			for (const key of Object.keys(chartRegistry)) {
+				if (chartRegistry[key]) {
+					chartRegistry[key].destroy();
+					chartRegistry[key] = null;
+				}
+			}
+		},
+
+		syncTitle() {
+			document.title = this.site ? `${this.site} · Gnat` : "Gnat";
+		},
+
+		get siteInitial() {
+			return (this.site || "?").charAt(0).toUpperCase();
+		},
+
+		// Adds ?site= to the endpoints that are scoped to one site. The
+		// dashboard's own endpoints (login, MCP token, update status) and
+		// the site list itself are not.
+		withSite(path) {
+			if (!this.site || !path.startsWith("/api/")) return path;
+			if (path.startsWith("/api/dashboard/") || path.startsWith("/api/sites")) return path;
+			return path + (path.includes("?") ? "&" : "?") + "site=" + encodeURIComponent(this.site);
 		},
 
 		setPresetRange(days) {
@@ -241,7 +337,7 @@ function gnatDashboard() {
 
 		async fetchJSON(path) {
 			try {
-				const res = await fetch(path);
+				const res = await fetch(this.withSite(path));
 				if (!res.ok) return null;
 				return await res.json();
 			} catch (e) {
@@ -266,6 +362,12 @@ function gnatDashboard() {
 		async loadAll() {
 			const tiers = await this.fetchJSON(TIERS_URL);
 			this.countryInfo = (tiers && tiers.countries) || {};
+
+			// The Bots & AI tab loads lazily, but if it's the tab on screen
+			// when the range changes it has to follow the new range.
+			if (this.activeTab === "bots") this.loadBots();
+			if (this.hasFilters) this.loadDetail();
+			this.loadUpdateStatus();
 
 			this.fetchJSON(`/api/stats/funnels?${this.dateRangeParams()}`).then((rows) => {
 				this.loadFunnels(rows);
@@ -445,9 +547,11 @@ function gnatDashboard() {
 							borderColor: accent,
 							backgroundColor: accentFaint,
 							borderWidth: 2,
-							pointRadius: 2,
+							pointRadius: 0,
+							pointHoverRadius: 4,
+							pointHitRadius: 14,
 							pointBackgroundColor: accent,
-							tension: 0.3,
+							tension: 0.35,
 							fill: true,
 						},
 					],
@@ -455,6 +559,7 @@ function gnatDashboard() {
 				options: {
 					responsive: true,
 					maintainAspectRatio: false,
+					interaction: { mode: "index", intersect: false },
 					// Canvas pixel dimensions are already set manually above
 					// (canvas.width/height, in CSS px) so Chart.js doesn't
 					// have to guess a starting size on a canvas that might
@@ -471,6 +576,7 @@ function gnatDashboard() {
 					plugins: {
 						legend: { display: false },
 						tooltip: {
+							...this.chartTooltipStyle(),
 							callbacks: {
 								label: (ctx) => `${ctx.parsed.y} unique visitor${ctx.parsed.y === 1 ? "" : "s"}`,
 							},
@@ -479,12 +585,12 @@ function gnatDashboard() {
 					scales: {
 						x: {
 							grid: { display: false },
-							ticks: { color: muted, font: { family: "JetBrains Mono", size: 10 } },
+							ticks: { color: muted, font: { family: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", size: 10 } },
 						},
 						y: {
 							beginAtZero: true,
 							grid: { color: border.toString().trim() || "rgba(255,255,255,0.08)" },
-							ticks: { color: muted, font: { family: "JetBrains Mono", size: 10 } },
+							ticks: { color: muted, font: { family: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", size: 10 } },
 						},
 					},
 				},
@@ -499,6 +605,29 @@ function gnatDashboard() {
 				pct: total > 0 ? Math.round((s.count / total) * 100) : 0,
 			}));
 			this.$nextTick(() => this._waitForChartJS(() => this.renderDonut()));
+		},
+
+		// Traffic-source colors come from the theme (--chart-1..5), not from
+		// the server: teal for the lead source, then a ladder of neutrals.
+		sourceColor(category) {
+			const token = { referral: "--chart-1", direct: "--chart-2", google: "--chart-3", social: "--chart-4", email: "--chart-5" }[category] || "--chart-5";
+			return getComputedStyle(document.body).getPropertyValue(token).trim() || "#2dd4bf";
+		},
+
+		// Chart.js popovers styled like the dashboard's own surfaces.
+		chartTooltipStyle() {
+			const css = getComputedStyle(document.body);
+			const v = (name) => css.getPropertyValue(name).trim();
+			return {
+				backgroundColor: v("--bg-raised"),
+				titleColor: v("--fg"),
+				bodyColor: v("--fg-muted"),
+				borderColor: v("--border"),
+				borderWidth: 1,
+				padding: 10,
+				cornerRadius: 8,
+				displayColors: false,
+			};
 		},
 
 		renderDonut() {
@@ -531,7 +660,7 @@ function gnatDashboard() {
 					datasets: [
 						{
 							data: this.trafficSources.map((s) => s.count),
-							backgroundColor: this.trafficSources.map((s) => s.color),
+							backgroundColor: this.trafficSources.map((s) => this.sourceColor(s.category)),
 							borderWidth: 0,
 						},
 					],
@@ -722,6 +851,7 @@ function gnatDashboard() {
 						this.renderDonut();
 					});
 				}
+				if (tab === "bots") this.loadBots();
 				if (tab === "mcp" && !this._mcpStatusLoaded) {
 					this._mcpStatusLoaded = true;
 					this.loadMcpTokenStatus();
@@ -839,7 +969,7 @@ function gnatDashboard() {
 				const body = JSON.stringify({ name: f.name, window_hours: f.window_hours || 168, steps });
 				const url = f.id ? `/api/funnels/${f.id}` : "/api/funnels";
 				const method = f.id ? "PUT" : "POST";
-				const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body });
+				const res = await fetch(this.withSite(url), { method, headers: { "Content-Type": "application/json" }, body });
 				if (!res.ok) {
 					this.funnelFormError = "Failed to save funnel.";
 					return;
@@ -860,7 +990,7 @@ function gnatDashboard() {
 
 		async deleteFunnel(id) {
 			try {
-				await fetch(`/api/funnels/${id}`, { method: "DELETE" });
+				await fetch(this.withSite(`/api/funnels/${id}`), { method: "DELETE" });
 				const [rows, defs] = await Promise.all([
 					this.fetchJSON(`/api/stats/funnels?${this.dateRangeParams()}`),
 					this.fetchJSON("/api/funnels"),
@@ -951,6 +1081,7 @@ function gnatDashboard() {
 					plugins: {
 						legend: { display: false },
 						tooltip: {
+							...this.chartTooltipStyle(),
 							callbacks: {
 								label: (ctx) => {
 									const p = points[ctx.dataIndex];
@@ -965,7 +1096,7 @@ function gnatDashboard() {
 					scales: {
 						x: {
 							grid: { display: false },
-							ticks: { color: muted, font: { family: "JetBrains Mono", size: 10 } },
+							ticks: { color: muted, font: { family: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", size: 10 } },
 						},
 						y: {
 							beginAtZero: true,
@@ -973,7 +1104,7 @@ function gnatDashboard() {
 							grid: { color: border.toString().trim() || "rgba(255,255,255,0.08)" },
 							ticks: {
 								color: muted,
-								font: { family: "JetBrains Mono", size: 10 },
+								font: { family: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", size: 10 },
 								callback: (v) => v + "%",
 							},
 						},
@@ -1282,7 +1413,7 @@ function gnatDashboard() {
 			const content = builders[this.exportFormat].call(this);
 
 			const today = new Date().toISOString().slice(0, 10);
-			const filename = `gnat-export-${today}.${this.exportFormat}`;
+			const filename = `gnat-export-${this.site ? this.site + "-" : ""}${today}.${this.exportFormat}`;
 
 			const blob = new Blob([content], { type: mime[this.exportFormat] + ";charset=utf-8" });
 			const url = URL.createObjectURL(blob);
@@ -1429,6 +1560,215 @@ and top referrers for the last 7 days."`,
 			this.eventDetailOpen = false;
 		},
 
+		// Bars for the filtered traffic timeline, scaled to the busiest
+		// bucket. Hourly buckets come labelled "2026-12-12 15:00", daily
+		// ones "2026-12-12".
+		get detailTimelineMax() {
+			const points = (this.detail && this.detail.timeline) || [];
+			return Math.max(1, ...points.map((p) => p.views));
+		},
+
+		get detailTimelineBars() {
+			const points = (this.detail && this.detail.timeline) || [];
+			const max = this.detailTimelineMax;
+			return points.map((p) => ({
+				label: p.label,
+				views: p.views,
+				visitors: p.visitors,
+				h: (p.views / max) * 100,
+			}));
+		},
+
+		// Space between bars: roomy for a week (up to 8 daily bars), and a
+		// thin 1px dividing line for anything longer. Wider gaps would eat
+		// the whole chart on a 90-day range and leave the bars invisible.
+		get detailTimelineGap() {
+			const n = ((this.detail && this.detail.timeline) || []).length;
+			return n > 8 ? 1 : 3;
+		},
+
+		// Date labels under the chart. A handful of evenly spaced ones
+		// (the first and last pinned to the edges), positioned by
+		// percentage, so they can't overlap or run outside the card.
+		get detailTimelineXLabels() {
+			const points = (this.detail && this.detail.timeline) || [];
+			const n = points.length;
+			if (n === 0) return [];
+			const count = n <= 7 ? n : n <= 14 ? 4 : 5;
+			const seen = new Set();
+			const labels = [];
+			for (let k = 0; k < count; k++) {
+				const i = count === 1 ? 0 : Math.round((k * (n - 1)) / (count - 1));
+				if (seen.has(i)) continue;
+				seen.add(i);
+				const first = i === 0;
+				const last = i === n - 1;
+				labels.push({
+					key: points[i].label,
+					text: this.shortTimelineLabel(points[i].label),
+					left: first ? 0 : last ? 100 : ((i + 0.5) / n) * 100,
+					shift: first ? 0 : last ? -100 : -50,
+				});
+			}
+			return labels;
+		},
+
+		shortTimelineLabel(label) {
+			if (label.length > 10) return label.slice(11); // "15:00"
+			const [y, m, d] = label.split("-").map(Number);
+			return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+		},
+
+		fullTimelineLabel(label) {
+			if (label.length > 10) {
+				const [datePart, time] = label.split(" ");
+				const [y, m, d] = datePart.split("-").map(Number);
+				const day = new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+				return `${day}, ${time}`;
+			}
+			const [y, m, d] = label.split("-").map(Number);
+			return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+				weekday: "short",
+				month: "short",
+				day: "numeric",
+			});
+		},
+
+		// The line above the chart: totals by default, exact numbers for
+		// whichever bar was tapped.
+		detailBarReadout() {
+			if (!this.detail) return "";
+			const bars = this.detailTimelineBars;
+			const bar = this.detailBarIndex !== null ? bars[this.detailBarIndex] : null;
+			if (bar) {
+				const v = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+				return `${this.fullTimelineLabel(bar.label)} · ${v(bar.views, "view")} · ${v(bar.visitors, "visitor")}`;
+			}
+			return `${this.detail.views} views · ${this.detail.visitors} visitors in this range. Tap a bar for exact numbers.`;
+		},
+
+		// ---- update notice ----------------------------------------------
+
+		async loadUpdateStatus() {
+			const data = await this.fetchJSON("/api/dashboard/update");
+			if (!data) return;
+			this.updateInfo = data;
+			// While Gnat is installing a release, check back until it
+			// either restarts or reports a result.
+			if (data.state === "updating") {
+				setTimeout(() => this.loadUpdateStatus(), 5000);
+			}
+		},
+
+		// What the banner says, or null when there's nothing to say.
+		get updateBanner() {
+			const u = this.updateInfo;
+			if (!u || !u.enabled) return null;
+			const link = u.download_url || u.release_url || "";
+
+			if (u.state === "updating") {
+				return {
+					kind: "info",
+					icon: "fa-solid fa-rotate",
+					title: "Updating Gnat…",
+					detail: u.message || "Gnat will restart in a moment.",
+					link: "",
+				};
+			}
+			if (u.state === "restart_required") {
+				return {
+					kind: "info",
+					icon: "fa-solid fa-power-off",
+					title: "Restart Gnat to finish updating",
+					detail: u.message,
+					link: "",
+				};
+			}
+			if (u.state === "failed") {
+				return {
+					kind: "error",
+					icon: "fa-solid fa-triangle-exclamation",
+					title: "Gnat couldn't update itself",
+					detail: u.message,
+					link,
+				};
+			}
+			if (u.update_available) {
+				let detail = `You're on ${u.current}.`;
+				if (u.mode === "pinned") {
+					detail = `You're on ${u.current} and pinned to ${u.pinned}, so this won't be installed.`;
+				}
+				return {
+					kind: "update",
+					icon: "fa-solid fa-circle-arrow-up",
+					title: `Gnat ${u.latest} is available`,
+					detail,
+					link,
+				};
+			}
+			return null;
+		},
+
+		get showUpdateBanner() {
+			return !!this.updateBanner && this.updateDismissedKey !== this.updateBannerKey();
+		},
+
+		updateBannerKey() {
+			const u = this.updateInfo;
+			return u ? `${u.state}|${u.latest || ""}|${u.message || ""}` : "";
+		},
+
+		dismissUpdate() {
+			this.updateDismissedKey = this.updateBannerKey();
+			localStorage.setItem("_gnat_update_dismissed", this.updateDismissedKey);
+		},
+
+		// ---- bots & AI --------------------------------------------------
+
+		async loadBots() {
+			this.botsLoading = true;
+			const data = await this.fetchJSON(`/api/stats/bots?${this.dateRangeParams()}`);
+			this.botsLoading = false;
+			if (data) this.bots = data;
+		},
+
+		botClassLabel(cls) {
+			return (
+				{
+					ai: "AI crawler",
+					"ai-user": "AI assistant",
+					search: "Search engine",
+					social: "Social preview",
+					scraper: "Scraper",
+					scanner: "Scanner",
+					monitor: "Uptime monitor",
+					other: "Other bot",
+				}[cls] ||
+				(cls ? cls.charAt(0).toUpperCase() + cls.slice(1) : "Unknown")
+			);
+		},
+
+		botClassColor(cls) {
+			if (cls === "ai" || cls === "ai-user") return "#a78bfa";
+			if (cls === "search") return "#2dd4bf";
+			if (cls === "scraper" || cls === "scanner") return "#f87171";
+			if (cls === "social") return "#60a5fa";
+			return "#9ca3af";
+		},
+
+		// Stacked daily columns, scaled to the busiest day.
+		get botTimelineBars() {
+			const days = (this.bots && this.bots.timeline) || [];
+			const max = Math.max(1, ...days.map((d) => d.ai + d.other));
+			return days.map((d) => ({
+				date: d.date,
+				ai: d.ai,
+				other: d.other,
+				aiH: (d.ai / max) * 100,
+				otherH: (d.other / max) * 100,
+			}));
+		},
+
 		// ---- drill-down -------------------------------------------------
 		//
 		// One modal for every dimension. Opening it from a page, country,
@@ -1438,17 +1778,26 @@ and top referrers for the last 7 days."`,
 		// country within it, then a referrer within that). The chips at the
 		// top remove filters one at a time.
 
-		async openDetail(dimension, value) {
-			if (!dimension || value === undefined || value === null || value === "") return;
-			this.detail = null;
-			this.detailFilters = { [dimension]: value };
-			this.detailOpen = true;
-			await this.loadDetail();
+		// The filter bar is global: every filter narrows the whole Overview
+		// at once, and any row clicked anywhere adds one more. Filters live
+		// in the URL hash, so a filtered view survives a refresh and can be
+		// bookmarked or sent to someone.
+
+		get hasFilters() {
+			return Object.keys(this.detailFilters).length > 0;
 		},
 
-		async drillDetail(dimension, value) {
-			if (!dimension || !value) return;
-			this.detailFilters = { ...this.detailFilters, [dimension]: value };
+		// Adds one value to a field (country NG, then country GH, means
+		// "Nigeria or Ghana"). Fields combine with AND.
+		async addFilter(dimension, value) {
+			if (!dimension || value === undefined || value === null || value === "") return;
+			const current = this.detailFilters[dimension] || [];
+			if (!current.includes(value)) {
+				this.detailFilters = { ...this.detailFilters, [dimension]: [...current, value] };
+				this.syncFiltersToURL();
+			}
+			if (this.activeTab !== "overview") this.setTab("overview");
+			window.scrollTo({ top: 0, behavior: "smooth" });
 			await this.loadDetail();
 		},
 
@@ -1456,39 +1805,189 @@ and top referrers for the last 7 days."`,
 			const next = { ...this.detailFilters };
 			delete next[dimension];
 			this.detailFilters = next;
-			if (Object.keys(next).length === 0) {
-				this.closeDetail();
+			this.syncFiltersToURL();
+			if (!this.hasFilters) {
+				this.clearFilters();
 				return;
 			}
 			await this.loadDetail();
 		},
 
+		clearFilters() {
+			this._detailReq++;
+			this.detail = null;
+			this.detailFilters = {};
+			this.detailLoading = false;
+			this.filterSheetOpen = false;
+			this.syncFiltersToURL();
+		},
+
 		async loadDetail() {
 			const req = ++this._detailReq;
 			this.detailLoading = true;
-			const qs = Object.entries(this.detailFilters)
-				.map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
-				.join("&");
-			const data = await this.fetchJSON(`/api/stats/detail?${qs}&${this.dateRangeParams()}`);
-			// A newer request (or closing the modal) supersedes this one.
-			if (req !== this._detailReq || !this.detailOpen) return;
+			// Repeated keys (country=NG&country=GH) carry multiple values.
+			const params = new URLSearchParams();
+			for (const [dim, values] of Object.entries(this.detailFilters)) {
+				for (const v of values) params.append(dim, v);
+			}
+			this.detailBarIndex = null;
+			const data = await this.fetchJSON(`/api/stats/detail?${params.toString()}&${this.dateRangeParams()}`);
+			// A newer request (or clearing the filters) supersedes this one.
+			if (req !== this._detailReq || !this.hasFilters) return;
 			this.detail = data;
 			this.detailLoading = false;
 		},
 
-		closeDetail() {
-			this._detailReq++;
-			this.detailOpen = false;
-			this.detail = null;
-			this.detailFilters = {};
-			this.detailLoading = false;
+		syncFiltersToURL() {
+			const params = new URLSearchParams();
+			for (const [dim, values] of Object.entries(this.detailFilters)) {
+				for (const v of values) params.append(dim, v);
+			}
+			const hash = params.toString();
+			history.replaceState(null, "", hash ? `#${hash}` : location.pathname + location.search);
+		},
+
+		restoreFiltersFromURL() {
+			const params = new URLSearchParams(location.hash.replace(/^#/, ""));
+			const restored = {};
+			for (const dim of ["path", "country", "referrer", "device", "browser", "os", "event"]) {
+				const values = params.getAll(dim).filter(Boolean);
+				if (values.length) restored[dim] = values;
+			}
+			this.detailFilters = restored;
+		},
+
+		// ---- filter sheet ---------------------------------------------
+
+		filterDims() {
+			return [
+				{ dim: "path", label: "Page", hint: "A blog post or any URL", icon: "fa-solid fa-file-lines", color: "#2dd4bf" },
+				{ dim: "country", label: "Country", hint: "Where visitors are", icon: "fa-solid fa-globe", color: "#60a5fa" },
+				{ dim: "referrer", label: "Referrer", hint: "Where they came from", icon: "fa-solid fa-link", color: "#a78bfa" },
+				{ dim: "device", label: "Device", hint: "Mobile, desktop, tablet", icon: "fa-solid fa-mobile-screen", color: "#fb923c" },
+				{ dim: "browser", label: "Browser", hint: "Chrome, Safari…", icon: "fa-solid fa-window-maximize", color: "#22d3ee" },
+				{ dim: "os", label: "OS", hint: "Android, iOS, Windows…", icon: "fa-solid fa-microchip", color: "#facc15" },
+				{ dim: "event", label: "Custom event", hint: "Visitors who did something", icon: "fa-solid fa-bolt", color: "#f472b6" },
+			].map((d) => ({ ...d, active: (this.detailFilters[d.dim] || []).length }));
+		},
+
+		openFilterSheet() {
+			this.filterSheetStep = "dims";
+			this.filterSearch = "";
+			this.filterSheetOpen = true;
+		},
+
+		// Tapping an existing chip reopens the sheet on that field.
+		editFilter(dim) {
+			this.chooseFilterDim(dim);
+			this.filterSheetOpen = true;
+		},
+
+		chooseFilterDim(dim) {
+			this.filterDraftDim = dim;
+			this.filterDraftSelected = [...(this.detailFilters[dim] || [])];
+			this.filterSearch = "";
+			this.filterSheetStep = "values";
+		},
+
+		closeFilterSheet() {
+			this.filterSheetOpen = false;
+		},
+
+		toggleDraftValue(value) {
+			const i = this.filterDraftSelected.indexOf(value);
+			if (i >= 0) this.filterDraftSelected.splice(i, 1);
+			else this.filterDraftSelected.push(value);
+		},
+
+		// Values already loaded on the dashboard, with their counts.
+		// Anything else can still be typed in the sheet; a page ending in
+		// * matches every page starting with it, so "/blog/*" means "any
+		// blog post".
+		filterOptions(dim) {
+			const from = (rows, valueKey, labelKey) =>
+				rows.map((r) => ({ value: r[valueKey], label: r[labelKey] || r[valueKey], count: r.count }));
+			switch (dim) {
+				case "path":
+					return from(this.topPages, "label", "label");
+				case "referrer":
+					return [{ value: "Direct", label: "Direct", count: null }].concat(from(this.topReferrers, "label", "label"));
+				case "country":
+					return from(this.countries, "code", "name");
+				case "device":
+					return from(this.devices, "type", "type");
+				case "browser":
+					return from(this.browsers, "name", "name");
+				case "os":
+					return from(this.os, "name", "name");
+				case "event":
+					return from(this.customEvents, "label", "label");
+			}
+			return [];
+		},
+
+		// Rows shown in the sheet: ticked values first (including typed
+		// ones that aren't in the loaded lists), then the rest, narrowed
+		// by the search box.
+		get filterSheetRows() {
+			const dim = this.filterDraftDim;
+			const q = this.filterSearch.trim().toLowerCase();
+			const options = this.filterOptions(dim);
+			const known = new Set(options.map((o) => o.value));
+			const typed = this.filterDraftSelected
+				.filter((v) => !known.has(v))
+				.map((v) => ({ value: v, label: this.detailFilterLabel(dim, v), count: null }));
+			let rows = typed.concat(options);
+			if (q) {
+				rows = rows.filter((o) => o.label.toLowerCase().includes(q) || String(o.value).toLowerCase().includes(q));
+			}
+			const picked = rows.filter((o) => this.filterDraftSelected.includes(o.value));
+			const rest = rows.filter((o) => !this.filterDraftSelected.includes(o.value));
+			return picked.concat(rest).slice(0, 200);
+		},
+
+		// What was typed into the search box, if it isn't already a row,
+		// so a custom path or wildcard can be added as its own value.
+		get filterCustomCandidate() {
+			const raw = this.filterSearch.trim();
+			if (!raw) return null;
+			const lower = raw.toLowerCase();
+			const exists =
+				this.filterOptions(this.filterDraftDim).some(
+					(o) => String(o.value).toLowerCase() === lower || o.label.toLowerCase() === lower,
+				) || this.filterDraftSelected.some((v) => String(v).toLowerCase() === lower);
+			return exists ? null : raw;
+		},
+
+		addCustomDraftValue() {
+			const raw = this.filterCustomCandidate;
+			if (!raw) return;
+			this.filterDraftSelected.push(raw);
+			this.filterSearch = "";
+		},
+
+		applyFilterSheet() {
+			const dim = this.filterDraftDim;
+			const next = { ...this.detailFilters };
+			if (this.filterDraftSelected.length > 0) next[dim] = [...this.filterDraftSelected];
+			else delete next[dim];
+			this.detailFilters = next;
+			this.filterSheetOpen = false;
+			this.syncFiltersToURL();
+			if (!this.hasFilters) {
+				this.clearFilters();
+				return;
+			}
+			if (this.activeTab !== "overview") this.setTab("overview");
+			window.scrollTo({ top: 0, behavior: "smooth" });
+			this.loadDetail();
 		},
 
 		detailFilterEntries() {
-			return Object.entries(this.detailFilters).map(([dim, value]) => ({
+			return Object.entries(this.detailFilters).map(([dim, values]) => ({
 				dim,
-				value,
-				label: this.detailFilterLabel(dim, value),
+				values,
+				label: values.map((v) => this.detailFilterLabel(dim, v)).join(", "),
 			}));
 		},
 
@@ -1554,7 +2053,7 @@ and top referrers for the last 7 days."`,
 
 		// Row clicks on the main cards and in the "View All" modal.
 		openCountryDetail(row) {
-			this.openDetail("country", row.code || row.value);
+			this.addFilter("country", row.code || row.value);
 		},
 
 		openCountryDetailFromModal(row) {
@@ -1581,7 +2080,7 @@ and top referrers for the last 7 days."`,
 			const hit = map[this.modalKind];
 			if (!hit) return;
 			this.closeModal();
-			this.openDetail(hit[0], hit[1]);
+			this.addFilter(hit[0], hit[1]);
 		},
 
 		// Converts one property's raw breakdown ([{value,count}, ...]) into

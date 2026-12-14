@@ -1,0 +1,77 @@
+package storage
+
+import (
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// siteScopeKey is the GORM setting that carries the chosen site through
+// a query chain. See ScopeToSite.
+const siteScopeKey = "gnat:site_id"
+
+// siteScopedTables are the tables whose rows belong to exactly one site.
+// Anything else (sites itself, MCP tokens) is never filtered.
+var siteScopedTables = map[string]bool{
+	"events":         true,
+	"bot_hits":       true,
+	"funnels":        true,
+	"path_summaries": true,
+}
+
+// RegisterSiteScope installs the callbacks that make ScopeToSite work.
+// Open calls it once; it must run before any scoped handle is used.
+//
+// A handle that was never scoped is left alone, so ingest and every
+// other unscoped code path behave exactly as before.
+func RegisterSiteScope(db *gorm.DB) error {
+	cb := db.Callback()
+	if err := cb.Query().Before("gorm:query").Register("gnat:site_scope", applySiteScope); err != nil {
+		return err
+	}
+	if err := cb.Row().Before("gorm:row").Register("gnat:site_scope", applySiteScope); err != nil {
+		return err
+	}
+	if err := cb.Update().Before("gorm:update").Register("gnat:site_scope", applySiteScope); err != nil {
+		return err
+	}
+	return cb.Delete().Before("gorm:delete").Register("gnat:site_scope", applySiteScope)
+}
+
+// ScopeToSite returns a handle that only ever sees one site's rows.
+// Every read, update and delete on events, bot_hits, funnels and
+// path_summaries made through it gets "site_id = <siteID>" added
+// automatically, including queries written long after this one, so a
+// new statistic can't forget the filter and quietly blend two sites.
+//
+// The returned handle is safe to share and to start fresh chains from,
+// like any other *gorm.DB.
+func ScopeToSite(db *gorm.DB, siteID uint) *gorm.DB {
+	return db.Set(siteScopeKey, siteID).Session(&gorm.Session{})
+}
+
+// ScopedSiteID reports which site db was scoped to, if any.
+func ScopedSiteID(db *gorm.DB) (uint, bool) {
+	v, ok := db.Get(siteScopeKey)
+	if !ok {
+		return 0, false
+	}
+	id, ok := v.(uint)
+	return id, ok
+}
+
+func applySiteScope(tx *gorm.DB) {
+	if tx.Error != nil {
+		return
+	}
+	id, ok := ScopedSiteID(tx)
+	if !ok {
+		return
+	}
+	table := tx.Statement.Table
+	if !siteScopedTables[table] {
+		return
+	}
+	tx.Statement.AddClause(clause.Where{Exprs: []clause.Expression{
+		clause.Eq{Column: clause.Column{Table: table, Name: "site_id"}, Value: id},
+	}})
+}
