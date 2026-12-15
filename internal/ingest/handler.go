@@ -125,6 +125,7 @@ func Handler(db *gorm.DB, apiKey string, geoClient *geo.Client) http.HandlerFunc
 			OS:          ua.OS,
 			DeviceType:  ua.DeviceType,
 			DataCenter:  ip != devFallbackIP && isDataCenter(ip),
+			Suspect:     visitorFlagged(db, siteID, payload.DistinctID),
 			Timestamp:   ts,
 		}
 
@@ -136,18 +137,18 @@ func Handler(db *gorm.DB, apiKey string, geoClient *geo.Client) http.HandlerFunc
 		w.WriteHeader(http.StatusAccepted)
 
 		if geoClient != nil {
-			eventID := event.ID
-			go enrichCountry(db, geoClient, eventID, ip)
+			go enrichCountry(db, geoClient, event, ip)
 		}
 	}
 }
 
-func enrichCountry(db *gorm.DB, geoClient *geo.Client, eventID uint, ip string) {
+func enrichCountry(db *gorm.DB, geoClient *geo.Client, event storage.Event, ip string) {
 	country := geoClient.Lookup(ip)
 	if country == "" {
 		return
 	}
-	db.Model(&storage.Event{}).Where("id = ?", eventID).Update("country", country)
+	db.Model(&storage.Event{}).Where("id = ?", event.ID).Update("country", country)
+	flagCountryHop(db, event, country)
 }
 
 const devFallbackIP = "8.8.8.8"

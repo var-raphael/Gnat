@@ -260,4 +260,45 @@ func TestScopeToSiteIsolatesSites(t *testing.T) {
 			t.Errorf("GetSites = %v, want only a.example and b.example", sites)
 		}
 	})
+
+	t.Run("suspect events are left out of every statistic but can be asked for", func(t *testing.T) {
+		scripted := pageview(a.ID, "scripted", "SG", now)
+		scripted.Suspect = true
+		if err := db.Create(&scripted).Error; err != nil {
+			t.Fatal(err)
+		}
+
+		if n := count(sa, "events"); n != 3 {
+			t.Errorf("site a events = %d, want 3 (the suspect one left out)", n)
+		}
+		if n := count(storage.IncludeSuspects(sa), "events"); n != 4 {
+			t.Errorf("with suspects included = %d, want 4", n)
+		}
+
+		from, to := now.Add(-time.Hour), now.Add(time.Hour)
+		got, err := GetCountries(sa, from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range got {
+			if c.Code == "SG" {
+				t.Errorf("a suspect visitor's country appears in the country list: %v", got)
+			}
+		}
+	})
+
+	t.Run("the Bots & AI panel lists a visitor flagged for a country hop", func(t *testing.T) {
+		from, to := now.Add(-time.Hour), now.Add(time.Hour)
+		stats, err := GetBotStats(sa, from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stats.SuspectedVisitors != 1 || len(stats.Suspected) != 1 {
+			t.Fatalf("suspected visitors = %d, want 1 (%v)", stats.SuspectedVisitors, stats.Suspected)
+		}
+		got := stats.Suspected[0]
+		if len(got.Reasons) != 1 || got.Reasons[0] != "Country changed during the visit" {
+			t.Errorf("reasons = %v", got.Reasons)
+		}
+	})
 }

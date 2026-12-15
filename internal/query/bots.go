@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/var-raphael/gnat/internal/dialect"
+	"github.com/var-raphael/gnat/internal/storage"
 )
 
 // aiBotClasses are the botdetect classes counted as "AI": crawlers that
@@ -18,9 +19,10 @@ import (
 var aiBotClasses = []string{"ai", "ai-user"}
 
 // suspectThreshold is the score at which a visitor is listed as
-// suspected. No single signal reaches it on its own, because each one
-// has innocent explanations (mobile browsers drop leave beacons, VPNs
-// exit from datacenters, campuses share one IP), so it takes two.
+// suspected. The weak signals can't reach it alone, because each has
+// innocent explanations (mobile browsers drop leave beacons, VPNs exit
+// from datacenters, campuses share one IP), so they need company. The
+// two strong ones, a bot user agent and a country hop, score the full 3.
 const suspectThreshold = 3
 
 const (
@@ -316,22 +318,31 @@ func identifiedBots(db *gorm.DB, from, to time.Time, stats *BotStats) error {
 //	+1 left in 1 second or less (people bounce too)
 //	+1 five or more distinct visitors share one IP hash (campus and
 //	   mobile-carrier NAT do this legitimately)
+//	+3 requests under one visitor id came from different countries
+//	   within two minutes (set at ingest, see ingest.flagCountryHop;
+//	   scripts behind rotating proxies do this, people don't)
 //
-// A visitor is listed at suspectThreshold, so it takes at least two
-// signals to be flagged.
+// A visitor is listed at suspectThreshold. Most signals alone fall short
+// of it, so they need company; a bot user agent or a country hop doesn't.
+//
+// Visitors flagged for a country hop are left out of every other
+// statistic, so this is where they stay visible.
 func suspectedVisitors(db *gorm.DB, from, to time.Time, stats *BotStats) error {
+	db = storage.IncludeSuspects(db)
+
 	var pvs []struct {
 		DistinctID  string
 		Timestamp   time.Time
 		Country     string
 		VisitorHash string
 		DataCenter  *bool
+		Suspect     bool
 		DeviceType  string
 		Browser     string
 		OS          string
 	}
 	err := db.Table("events").
-		Select("distinct_id, timestamp, COALESCE(country,'') as country, COALESCE(visitor_hash,'') as visitor_hash, data_center, COALESCE(device_type,'') as device_type, COALESCE(browser,'') as browser, COALESCE(os,'') as os").
+		Select("distinct_id, timestamp, COALESCE(country,'') as country, COALESCE(visitor_hash,'') as visitor_hash, data_center, suspect, COALESCE(device_type,'') as device_type, COALESCE(browser,'') as browser, COALESCE(os,'') as os").
 		Where("event_name = ? AND timestamp BETWEEN ? AND ?", "pageview", from, to).
 		Order("timestamp").
 		Scan(&pvs).Error
@@ -387,6 +398,7 @@ func suspectedVisitors(db *gorm.DB, from, to time.Time, stats *BotStats) error {
 		views      int64
 		dataCenter bool
 		botUA      bool
+		hopped     bool
 	}
 	visitors := make(map[string]*visitor)
 	idsPerHash := make(map[string]map[string]struct{})
@@ -406,6 +418,9 @@ func suspectedVisitors(db *gorm.DB, from, to time.Time, stats *BotStats) error {
 		}
 		if pv.DeviceType == "bot" {
 			v.botUA = true
+		}
+		if pv.Suspect {
+			v.hopped = true
 		}
 		if pv.VisitorHash != "" {
 			set, ok := idsPerHash[pv.VisitorHash]
@@ -430,6 +445,10 @@ func suspectedVisitors(db *gorm.DB, from, to time.Time, stats *BotStats) error {
 		if v.botUA {
 			score += 3
 			reasons = append(reasons, "Bot user agent")
+		}
+		if v.hopped {
+			score += 3
+			reasons = append(reasons, "Country changed during the visit")
 		}
 		if v.dataCenter {
 			score += 2

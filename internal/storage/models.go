@@ -42,8 +42,14 @@ type Event struct {
 	// DataCenter is true when the request came from a known hosting or
 	// cloud IP range. Real visitors rarely do (VPNs aside), so it's one
 	// signal the Bots & AI panel weighs, never a verdict on its own.
-	DataCenter bool      `gorm:"index;default:false"`
-	Timestamp  time.Time `gorm:"index;not null"`
+	DataCenter bool `gorm:"index;default:false"`
+	// Suspect marks events from a visitor that looks scripted because
+	// requests under one visitor id arrived from different countries
+	// within moments of each other (see ingest.flagCountryHop). Suspect
+	// events are kept, but every dashboard statistic leaves them out; the
+	// Bots & AI panel is where they show up.
+	Suspect   bool      `gorm:"index;not null;default:false"`
+	Timestamp time.Time `gorm:"index;not null"`
 	CreatedAt  time.Time
 }
 

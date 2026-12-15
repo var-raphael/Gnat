@@ -9,6 +9,10 @@ import (
 // a query chain. See ScopeToSite.
 const siteScopeKey = "gnat:site_id"
 
+// includeSuspectsKey, when set, lets a scoped handle see events flagged
+// as Suspect. See IncludeSuspects.
+const includeSuspectsKey = "gnat:include_suspects"
+
 // siteScopedTables are the tables whose rows belong to exactly one site.
 // Anything else (sites itself, MCP tokens) is never filtered.
 var siteScopedTables = map[string]bool{
@@ -43,10 +47,30 @@ func RegisterSiteScope(db *gorm.DB) error {
 // automatically, including queries written long after this one, so a
 // new statistic can't forget the filter and quietly blend two sites.
 //
+// Reads of events also leave out events flagged Suspect, for the same
+// reason: no statistic can forget to. Use IncludeSuspects for the few
+// places that need to see them.
+//
 // The returned handle is safe to share and to start fresh chains from,
 // like any other *gorm.DB.
 func ScopeToSite(db *gorm.DB, siteID uint) *gorm.DB {
 	return db.Set(siteScopeKey, siteID).Session(&gorm.Session{})
+}
+
+// IncludeSuspects returns a copy of a scoped handle that also sees
+// events flagged Suspect. Only the Bots & AI panel needs this, to list
+// the visitors that every other statistic leaves out.
+func IncludeSuspects(db *gorm.DB) *gorm.DB {
+	return db.Set(includeSuspectsKey, true).Session(&gorm.Session{})
+}
+
+func suspectsIncluded(db *gorm.DB) bool {
+	v, ok := db.Get(includeSuspectsKey)
+	if !ok {
+		return false
+	}
+	included, _ := v.(bool)
+	return included
 }
 
 // ScopedSiteID reports which site db was scoped to, if any.
@@ -71,7 +95,11 @@ func applySiteScope(tx *gorm.DB) {
 	if !siteScopedTables[table] {
 		return
 	}
-	tx.Statement.AddClause(clause.Where{Exprs: []clause.Expression{
+	exprs := []clause.Expression{
 		clause.Eq{Column: clause.Column{Table: table, Name: "site_id"}, Value: id},
-	}})
+	}
+	if table == "events" && !suspectsIncluded(tx) {
+		exprs = append(exprs, clause.Eq{Column: clause.Column{Table: table, Name: "suspect"}, Value: false})
+	}
+	tx.Statement.AddClause(clause.Where{Exprs: exprs})
 }

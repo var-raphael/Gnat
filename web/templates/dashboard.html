@@ -66,7 +66,7 @@
 			<button class="site-trigger" :class="sites.length < 2 && 'is-static'" :disabled="sites.length < 2"
 				@click="siteMenuOpen = !siteMenuOpen" aria-haspopup="listbox" :aria-expanded="siteMenuOpen">
 				<span class="site-favicon" x-text="siteInitial"></span>
-				<span class="site-name" x-text="site"></span>
+				<span class="site-name" x-text="site" :title="site"></span>
 				<svg class="site-chevron" x-show="sites.length > 1" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
 			</button>
 			<div class="site-menu" x-show="siteMenuOpen" x-cloak x-transition.opacity.duration.100ms
@@ -75,7 +75,7 @@
 				<template x-for="s in sites" :key="s.id">
 					<button class="site-option" :class="s.name === site && 'is-active'" role="option" :aria-selected="s.name === site" @click="setSite(s.name)">
 						<span class="site-favicon" x-text="s.name.charAt(0).toUpperCase()"></span>
-						<span class="site-option-name" x-text="s.name"></span>
+						<span class="site-option-name" x-text="s.name" :title="s.name"></span>
 						<svg class="site-check" x-show="s.name === site" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
 					</button>
 				</template>
@@ -823,7 +823,7 @@
 					<!-- suspected human-looking visitors -->
 					<div class="gnat-section gnat-panel">
 						<h2 class="gnat-section-title" tabindex="0" data-tooltip="Visitors that look like normal browsers but behave like scripts. A visitor is listed only when at least two signals agree, because each one alone has innocent explanations.">Suspected Visitors</h2>
-						<p class="bot-help">Scored from datacenter IPs, missing leave signals, 1-second exits and many visitors sharing one IP. Still included in your normal statistics.</p>
+						<p class="bot-help">Scored from datacenter IPs, missing leave signals, 1-second exits, many visitors sharing one IP, and visits whose country changes within seconds. Visitors flagged for a country change are left out of your other statistics; the rest are still counted.</p>
 						<template x-if="bots.suspected.length === 0">
 							<p class="gnat-empty">No suspicious visitors in this range</p>
 						</template>
