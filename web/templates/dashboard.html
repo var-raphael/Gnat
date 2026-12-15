@@ -708,12 +708,14 @@
 		<!-- ============================ BOTS & AI ============================== -->
 		<div x-show="activeTab === 'bots'">
 
+			<div class="load-bar" x-show="botsLoading" x-cloak role="progressbar" aria-label="Loading"></div>
+
 			<template x-if="botsLoading && !bots">
 				<p class="gnat-empty">Loading…</p>
 			</template>
 
 			<template x-if="bots">
-				<div :style="botsLoading ? 'opacity:.55' : ''">
+				<div>
 
 					<div class="bot-notice" x-show="!bots.server_ingest">
 						<strong>Crawlers are mostly invisible right now.</strong>

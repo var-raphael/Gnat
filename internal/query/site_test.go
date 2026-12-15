@@ -301,4 +301,21 @@ func TestScopeToSiteIsolatesSites(t *testing.T) {
 			t.Errorf("reasons = %v", got.Reasons)
 		}
 	})
+
+	t.Run("the tracker's own events are not custom events", func(t *testing.T) {
+		for _, name := range []string{"pageview_end", "heartbeat", "signup"} {
+			ev := storage.Event{SiteID: a.ID, EventName: name, DistinctID: "v1", Country: "NG", Properties: "{}", Timestamp: now}
+			if err := db.Create(&ev).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		got, err := GetCustomEvents(sa, now.Add(-time.Hour), now.Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].EventName != "signup" {
+			t.Errorf("custom events = %v, want only signup", got)
+		}
+	})
 }

@@ -31,8 +31,14 @@ type CustomEventPoint struct {
 	Properties []PropertyBreakdown  `json:"properties"`
 }
 
+// trackerEvents are the events tracker.js sends on its own for every
+// visit: the pageview, the leave signal and the live-visitor heartbeat.
+// They have their own cards and panels and are never custom events, so
+// every "custom events" query leaves them out.
+var trackerEvents = []string{"pageview", "pageview_end", "heartbeat"}
+
 // CustomEventsHandler returns GET /api/stats/custom-events?from=...&to=...
-// Excludes pageview, which has its own dedicated cards. Property
+// Excludes the tracker's own events (see trackerEvents). Property
 // breakdowns are computed in Go since the set of property keys isn't
 // known in advance and can't be expressed as one portable SQL query.
 func CustomEventsHandler(db *gorm.DB) http.HandlerFunc {
@@ -64,8 +70,8 @@ func CustomEventsHandler(db *gorm.DB) http.HandlerFunc {
 	}
 }
 
-// GetCustomEvents returns custom events (everything except
-// pageview/heartbeat) in the given range, with counts and per-property
+// GetCustomEvents returns custom events (everything except the
+// tracker's own, see trackerEvents) in the given range, with counts and per-property
 // value breakdowns, sorted by count descending.
 func GetCustomEvents(db *gorm.DB, from, to time.Time) ([]CustomEventPoint, error) {
 	var rows []struct {
@@ -75,7 +81,7 @@ func GetCustomEvents(db *gorm.DB, from, to time.Time) ([]CustomEventPoint, error
 	}
 	err := db.Table("events").
 		Select("event_name, properties, country").
-		Where("event_name NOT IN (?, ?) AND timestamp BETWEEN ? AND ?", "pageview", "heartbeat", from, to).
+		Where("event_name NOT IN ? AND timestamp BETWEEN ? AND ?", trackerEvents, from, to).
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err

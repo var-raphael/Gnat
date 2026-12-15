@@ -365,7 +365,7 @@ function gnatDashboard() {
 
 			// The Bots & AI tab loads lazily, but if it's the tab on screen
 			// when the range changes it has to follow the new range.
-			if (this.activeTab === "bots") this.loadBots();
+			if (this.activeTab === "bots") this.loadBots(true);
 			if (this.hasFilters) this.loadDetail();
 			this.loadUpdateStatus();
 
@@ -1725,11 +1725,25 @@ and top referrers for the last 7 days."`,
 
 		// ---- bots & AI --------------------------------------------------
 
-		async loadBots() {
+		// The tab is opened often and the query behind it is the heaviest
+		// one, so a result for the same site and range that is under 30
+		// seconds old is reused. loadAll passes force when it knows the
+		// site or range changed.
+		async loadBots(force = false) {
+			const keyNow = () => `${this.site}|${this.dateRangeParams()}`;
+			const key = keyNow();
+			if (!force && this.bots && key === this._botsKey && Date.now() - this._botsAt < 30000) return;
+
 			this.botsLoading = true;
 			const data = await this.fetchJSON(`/api/stats/bots?${this.dateRangeParams()}`);
 			this.botsLoading = false;
-			if (data) this.bots = data;
+			// The site or range may have changed while this was in flight;
+			// that newer request owns the screen, so drop this answer.
+			if (data && key === keyNow()) {
+				this.bots = data;
+				this._botsKey = key;
+				this._botsAt = Date.now();
+			}
 		},
 
 		botClassLabel(cls) {

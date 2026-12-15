@@ -188,11 +188,11 @@ func computeSummary(db *gorm.DB, now, todayStart, todayEnd, yesterdayStart, yest
 	}
 	result.LiveVisitors = statValue{Value: float64(liveCount)}
 
-	ceToday, err := countWhere(db, "event_name NOT IN (?, ?)", todayStart, todayEnd, "pageview", "heartbeat")
+	ceToday, err := countWhere(db, "event_name NOT IN ?", todayStart, todayEnd, trackerEvents)
 	if err != nil {
 		return result, err
 	}
-	ceYesterday, err := countWhere(db, "event_name NOT IN (?, ?)", yesterdayStart, yesterdayEnd, "pageview", "heartbeat")
+	ceYesterday, err := countWhere(db, "event_name NOT IN ?", yesterdayStart, yesterdayEnd, trackerEvents)
 	if err != nil {
 		return result, err
 	}
@@ -265,7 +265,7 @@ func countWhere(db *gorm.DB, cond string, from, to time.Time, args ...interface{
 func countDistinctEventNames(db *gorm.DB, from, to time.Time) (int64, error) {
 	var count int64
 	err := db.Table("events").
-		Where("event_name NOT IN (?, ?) AND timestamp BETWEEN ? AND ?", "pageview", "heartbeat", from, to).
+		Where("event_name NOT IN ? AND timestamp BETWEEN ? AND ?", trackerEvents, from, to).
 		Select("COUNT(DISTINCT event_name)").Scan(&count).Error
 	return count, err
 }

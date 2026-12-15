@@ -2132,6 +2132,31 @@ code {
    Bots & AI
 --------------------------------------------------------------- */
 
+/* a thin progress line, in place of dimming the whole panel while it loads */
+.load-bar {
+	position: relative;
+	height: 2px;
+	margin: -10px 0 16px;
+	overflow: hidden;
+	border-radius: 2px;
+	background: var(--border-soft);
+}
+
+.load-bar::after {
+	content: "";
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: 35%;
+	border-radius: 2px;
+	background: var(--accent);
+	animation: load-bar 1.1s ease-in-out infinite;
+}
+
+@keyframes load-bar {
+	0% { transform: translateX(-100%); }
+	100% { transform: translateX(300%); }
+}
+
 .bot-notice {
 	margin-bottom: 16px;
 	padding: 12px 14px;
@@ -2757,6 +2782,11 @@ code {
 	.gnat-brand:hover .wing-left,
 	.gnat-brand:hover .wing-right,
 	.live-dot {
+		animation: none;
+	}
+
+	.load-bar::after {
+		width: 100%;
 		animation: none;
 	}
 
