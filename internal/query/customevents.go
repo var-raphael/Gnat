@@ -31,11 +31,11 @@ type CustomEventPoint struct {
 	Properties []PropertyBreakdown  `json:"properties"`
 }
 
-// trackerEvents are the events tracker.js sends on its own for every
-// visit: the pageview, the leave signal and the live-visitor heartbeat.
-// They have their own cards and panels and are never custom events, so
-// every "custom events" query leaves them out.
-var trackerEvents = []string{"pageview", "pageview_end", "heartbeat"}
+// trackerEvents are the events tracker.js sends on its own: the
+// pageview, the leave signal, the live-visitor heartbeat, the page load
+// time and the 404 report. They have their own cards and panels and are
+// never custom events, so every "custom events" query leaves them out.
+var trackerEvents = []string{"pageview", "pageview_end", "heartbeat", "page_load", "page_not_found"}
 
 // CustomEventsHandler returns GET /api/stats/custom-events?from=...&to=...
 // Excludes the tracker's own events (see trackerEvents). Property

@@ -8,11 +8,11 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// NewServer builds an mcp.Server with all 6 gnat analytics tools bound
+// NewServer builds an mcp.Server with all 7 gnat analytics tools bound
 // to db. Called once per incoming SSE connection (see Handler below) —
 // cheap to construct since it holds no state beyond the db reference,
 // which is itself just a pooled connection handle.
-func NewServer(db *gorm.DB) *sdk.Server {
+func NewServer(db *gorm.DB, defaultSlowMS int64) *sdk.Server {
 	server := sdk.NewServer(&sdk.Implementation{Name: "gnat", Version: "v1.0.0"}, nil)
 
 	sdk.AddTool(server, &sdk.Tool{
@@ -31,6 +31,16 @@ func NewServer(db *gorm.DB) *sdk.Server {
 			"breakdowns by country, device, and browser. Use for general " +
 			"'how's the site doing' questions.",
 	}, getTrafficOverview(db))
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name: "get_site_health",
+		Description: "How fast pages load and which addresses visitors reach " +
+			"that don't exist, for a date range: average and 75th-percentile " +
+			"load time, the share of loads over the slow threshold, the pages " +
+			"that had slow loads, and every 404 page with its visits, unique " +
+			"visitors and top referrer. Use for questions about speed, slow " +
+			"pages, broken links or 404s.",
+	}, getSiteHealth(db, defaultSlowMS))
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name: "get_custom_events",
@@ -70,9 +80,9 @@ func NewServer(db *gorm.DB) *sdk.Server {
 // as every other handler in cmd/gnat/main.go); the token store is
 // checked per-request since the token itself can be regenerated at any
 // time from the dashboard without a server restart.
-func Handler(db *gorm.DB, tokenMiddleware func(http.HandlerFunc) http.HandlerFunc) http.Handler {
+func Handler(db *gorm.DB, defaultSlowMS int64, tokenMiddleware func(http.HandlerFunc) http.HandlerFunc) http.Handler {
 	sseHandler := sdk.NewSSEHandler(func(r *http.Request) *sdk.Server {
-		return NewServer(db)
+		return NewServer(db, defaultSlowMS)
 	}, nil)
 
 	return tokenMiddleware(sseHandler.ServeHTTP)

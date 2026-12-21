@@ -110,6 +110,10 @@ function gnatDashboard() {
 		updateDismissedKey: localStorage.getItem("_gnat_update_dismissed") || "",
 
 		// Bots & AI tab
+		health: null, // /api/stats/health: load times and 404s for the Health tab
+		healthLoading: false,
+		slowSeconds: null, // the viewer's own slow-load threshold; null means the server default
+		defaultSlowSeconds: null,
 		bots: null, // payload from /api/stats/bots, or null before the tab is first opened
 		botsLoading: false,
 
@@ -131,6 +135,11 @@ function gnatDashboard() {
 		async init() {
 			const saved = localStorage.getItem("_gnat_theme");
 			this.theme = saved || "dark";
+
+			// The viewer's own slow-load threshold, if they set one. Anything
+			// outside the range the server accepts is ignored.
+			const slow = parseFloat(localStorage.getItem("_gnat_slow_s"));
+			if (isFinite(slow) && slow >= 0.5 && slow <= 120) this.slowSeconds = slow;
 
 			const session = await this.fetchJSON("/api/dashboard/session");
 			this.authenticated = !!(session && session.authenticated);
@@ -259,6 +268,7 @@ function gnatDashboard() {
 			this.availableEventNames = [];
 			this.retention = { points: [] };
 			this.bots = null;
+			this.health = null;
 			this.eventDetail = null;
 			for (const key of Object.keys(chartRegistry)) {
 				if (chartRegistry[key]) {
@@ -366,6 +376,7 @@ function gnatDashboard() {
 			// The Bots & AI tab loads lazily, but if it's the tab on screen
 			// when the range changes it has to follow the new range.
 			if (this.activeTab === "bots") this.loadBots(true);
+			if (this.activeTab === "health") this.loadHealth(true);
 			if (this.hasFilters) this.loadDetail();
 			this.loadUpdateStatus();
 
@@ -852,6 +863,7 @@ function gnatDashboard() {
 					});
 				}
 				if (tab === "bots") this.loadBots();
+				if (tab === "health") this.loadHealth();
 				if (tab === "mcp" && !this._mcpStatusLoaded) {
 					this._mcpStatusLoaded = true;
 					this.loadMcpTokenStatus();
@@ -1724,6 +1736,73 @@ and top referrers for the last 7 days."`,
 		},
 
 		// ---- bots & AI --------------------------------------------------
+
+		// ---- health: page load times and 404s ----------------------------
+
+		// What the threshold input shows: the viewer's own value, else the
+		// server's default (GNAT_SLOW_PAGE_SECONDS), else the built-in 5.
+		get slowShown() {
+			return this.slowSeconds ?? this.defaultSlowSeconds ?? 5;
+		},
+
+		// Called when the threshold input changes, or with null to go
+		// back to the server default. The choice is remembered in this
+		// browser, and out-of-range or non-numeric input is corrected
+		// rather than rejected.
+		setSlowSeconds(raw, inputEl) {
+			if (raw === null) {
+				this.slowSeconds = null;
+				localStorage.removeItem("_gnat_slow_s");
+			} else {
+				let n = parseFloat(raw);
+				if (!isFinite(n)) {
+					if (inputEl) inputEl.value = this.slowShown;
+					return;
+				}
+				n = Math.round(Math.min(120, Math.max(0.5, n)) * 10) / 10;
+				if (inputEl) inputEl.value = n;
+				if (n === this.defaultSlowSeconds) {
+					this.slowSeconds = null;
+					localStorage.removeItem("_gnat_slow_s");
+				} else {
+					this.slowSeconds = n;
+					localStorage.setItem("_gnat_slow_s", String(n));
+				}
+			}
+			this.loadHealth(true);
+		},
+
+		async loadHealth(force = false) {
+			const keyNow = () => `${this.site}|${this.dateRangeParams()}|${this.slowSeconds ?? ""}`;
+			const key = keyNow();
+			if (!force && this.health && key === this._healthKey && Date.now() - this._healthAt < 30000) return;
+
+			this.healthLoading = true;
+			const slow = this.slowSeconds !== null ? `&slow=${this.slowSeconds}` : "";
+			const data = await this.fetchJSON(`/api/stats/health?${this.dateRangeParams()}${slow}`);
+			this.healthLoading = false;
+			// Dropped if the site, range or threshold changed in the
+			// meantime: the newer request owns the screen.
+			if (data && key === keyNow()) {
+				this.health = data;
+				this.defaultSlowSeconds = data.default_slow_threshold_ms / 1000;
+				this._healthKey = key;
+				this._healthAt = Date.now();
+			}
+		},
+
+		formatMs(ms) {
+			if (ms === undefined || ms === null || isNaN(ms)) return "–";
+			if (ms < 1000) return `${Math.round(ms)} ms`;
+			const s = ms / 1000;
+			return `${s < 10 ? s.toFixed(1) : Math.round(s)} s`;
+		},
+
+		formatWhen(iso) {
+			const d = new Date(iso);
+			if (isNaN(d)) return "";
+			return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+		},
 
 		// The tab is opened often and the query behind it is the heaviest
 		// one, so a result for the same site and range that is under 30

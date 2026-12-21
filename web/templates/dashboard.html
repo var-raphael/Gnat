@@ -138,6 +138,7 @@
 			<button class="gnat-tab" :class="activeTab === 'overview' && 'is-active'" @click="setTab('overview')">Overview</button>
 			<button class="gnat-tab" :class="activeTab === 'funnels' && 'is-active'" @click="setTab('funnels')">Funnels</button>
 			<button class="gnat-tab" :class="activeTab === 'retention' && 'is-active'" @click="setTab('retention')">Retention</button>
+			<button class="gnat-tab" :class="activeTab === 'health' && 'is-active'" @click="setTab('health')">Health</button>
 			<button class="gnat-tab" :class="activeTab === 'bots' && 'is-active'" @click="setTab('bots')">Bots &amp; AI</button>
 			<button class="gnat-tab" :class="activeTab === 'export' && 'is-active'" @click="setTab('export')">Export</button>
 			<button class="gnat-tab" :class="activeTab === 'mcp' && 'is-active'" @click="setTab('mcp')">MCP</button>
@@ -706,6 +707,95 @@
 		<!-- ========================== END RETENTION ============================ -->
 
 		<!-- ============================ BOTS & AI ============================== -->
+		<div x-show="activeTab === 'health'">
+
+			<div class="load-bar" x-show="healthLoading" x-cloak role="progressbar" aria-label="Loading"></div>
+
+			<div class="stat-grid">
+				<div class="stat-card" data-tooltip="How long a full page load takes in the visitor's browser, from the click to the end of the load event. Only full page loads are timed, not in-app navigation.">
+					<span class="stat-card-icon"><i class="fa-solid fa-gauge-high"></i></span>
+					<div class="stat-card-label">Avg Load Time</div>
+					<div class="stat-card-value" x-text="health && health.loads ? formatMs(health.avg_ms) : '–'"></div>
+					<div class="stat-card-delta" x-text="health && health.loads ? `3 in 4 loads under ${formatMs(health.p75_ms)} · ${health.loads.toLocaleString()} measured` : 'No load times yet'"></div>
+				</div>
+				<div class="stat-card" data-tooltip="Share of page loads slower than your threshold. Change the threshold in the list below.">
+					<span class="stat-card-icon"><i class="fa-solid fa-triangle-exclamation"></i></span>
+					<div class="stat-card-label">Slow Loads</div>
+					<div class="stat-card-value" x-text="health && health.loads ? health.slow_pct + '%' : '–'"></div>
+					<div class="stat-card-delta" :class="health && health.slow_loads > 0 && 'is-down'" x-text="health && health.loads ? `${health.slow_loads.toLocaleString()} of ${health.loads.toLocaleString()} over ${slowShown}s` : 'No load times yet'"></div>
+				</div>
+				<div class="stat-card" data-tooltip="Visits to addresses on your site that don't exist. Usually a broken link or a mistyped URL.">
+					<span class="stat-card-icon"><i class="fa-solid fa-link-slash"></i></span>
+					<div class="stat-card-label">404 Visits</div>
+					<div class="stat-card-value" x-text="health ? health.not_found_visits.toLocaleString() : '–'"></div>
+					<div class="stat-card-delta" x-text="health && health.not_found_visits ? `${health.not_found_visitors.toLocaleString()} unique visitor${health.not_found_visitors === 1 ? '' : 's'}` : 'None in this range'"></div>
+				</div>
+			</div>
+
+			<div class="gnat-section gnat-panel">
+				<div class="gnat-section-head">
+					<h2 class="gnat-section-title">Slow pages</h2>
+					<div class="threshold-control">
+						<label for="slow-threshold">Flag loads over</label>
+						<input id="slow-threshold" class="threshold-input" type="number" min="0.5" max="120" step="0.5" inputmode="decimal"
+							:value="slowShown" @change="setSlowSeconds($event.target.value, $event.target)"
+							title="Loads slower than this many seconds are flagged">
+						<span>s</span>
+						<button class="threshold-reset" x-show="slowSeconds !== null" x-cloak @click="setSlowSeconds(null)"
+							:title="`Back to the default of ${defaultSlowSeconds}s`">Reset</button>
+					</div>
+				</div>
+
+				<template x-if="health && health.loads === 0">
+					<p class="gnat-empty">No load times yet. They're measured in the visitor's browser by the latest tracker script, once a full page has loaded.</p>
+				</template>
+				<template x-if="health && health.loads > 0 && health.slow_pages.length === 0">
+					<p class="gnat-empty" x-text="`No page loaded slower than ${slowShown}s in this range`"></p>
+				</template>
+				<template x-for="p in (health ? health.slow_pages : [])" :key="p.path">
+					<div class="health-row">
+						<div class="health-row-main">
+							<span class="health-path" x-text="p.path" :title="p.path"></span>
+							<div class="health-row-meta" x-text="`${p.slow_loads} of ${p.loads} load${p.loads === 1 ? '' : 's'} over ${slowShown}s · avg ${formatMs(p.avg_ms)}`"></div>
+						</div>
+						<div class="health-row-value is-slow">
+							<span x-text="formatMs(p.slowest_ms)"></span>
+							<small>slowest</small>
+						</div>
+					</div>
+				</template>
+			</div>
+
+			<div class="gnat-section gnat-panel">
+				<div class="gnat-section-head">
+					<h2 class="gnat-section-title">404 pages</h2>
+				</div>
+
+				<template x-if="health && health.not_found_pages.length === 0">
+					<p class="gnat-empty">No visits to missing pages in this range</p>
+				</template>
+				<template x-for="p in (health ? health.not_found_pages : [])" :key="p.path">
+					<div class="health-row">
+						<div class="health-row-main">
+							<span class="health-path" x-text="p.path" :title="p.path"></span>
+							<div class="health-row-meta" x-text="`${p.visitors} visitor${p.visitors === 1 ? '' : 's'} · last ${formatWhen(p.last_seen)}${p.top_referrer ? ' · from ' + p.top_referrer.replace(/^https?:\/\//, '') : ''}`"></div>
+						</div>
+						<div class="health-row-value">
+							<span x-text="p.visits.toLocaleString()"></span>
+							<small x-text="p.visits === 1 ? 'visit' : 'visits'"></small>
+						</div>
+					</div>
+				</template>
+
+				<p class="health-hint">
+					404s are reported automatically when the browser exposes a page's HTTP status.
+					If your 404 page is drawn in the browser (a single-page app that answers 200),
+					call <code>gnat.notFound()</code> from it.
+				</p>
+			</div>
+
+		</div>
+
 		<div x-show="activeTab === 'bots'">
 
 			<div class="load-bar" x-show="botsLoading" x-cloak role="progressbar" aria-label="Loading"></div>

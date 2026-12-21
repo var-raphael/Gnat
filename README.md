@@ -133,6 +133,12 @@ That is the entire integration. Pageviews are sent automatically. To track custo
 window.gnat.track("signup_completed", { plan: "pro" });
 ```
 
+The tracker also measures how long each full page load takes and reports visits to pages that don't exist; both show up on the dashboard's Health tab. Load time is measured in the visitor's browser, from the start of navigation to the end of the load event, for full page loads only (in-app navigation in a single-page app isn't timed). A 404 is reported automatically when the browser exposes the page's HTTP status. If your 404 page is drawn in the browser by a single-page app (the server answered 200), call `window.gnat.notFound()` from it:
+
+```js
+window.gnat.notFound();
+```
+
 The site sending events must match `GNAT_SITES` on the server exactly, or ingestion is silently rejected.
 
 ### Step 5: Check the dashboard
@@ -169,6 +175,7 @@ Every setting is an environment variable. There is no YAML or JSON config file, 
 | `GNAT_API_KEY` | required | Authorizes writes to `/api/event`, also the `data-site-key` value the tracker script uses |
 | `GNAT_AUTO_UPDATE` | `false` | How Gnat reacts to new releases. `false` only shows a notice in the dashboard. `true` installs each new release by itself and restarts. A version such as `v1.2.3` pins Gnat to exactly that version: it upgrades or downgrades to reach it, and only shows a notice about anything newer. See [Updating](#updating) |
 | `GNAT_SERVER_KEY` | none | Optional secret (16+ characters, different from `GNAT_API_KEY`) that enables `/api/server-event`, which your own server calls to report crawler requests. Never put it in a browser |
+| `GNAT_SLOW_PAGE_SECONDS` | `5` | Page loads slower than this many seconds are flagged on the Health tab. Between `0.5` and `120`. Anyone using the dashboard can try another value from the Health tab without changing this; it's remembered in their browser |
 | `GNAT_IP_HEADER` | auto | Where the visitor IP comes from. Auto trusts `CF-Connecting-IP`, then `True-Client-IP`, then the last `X-Forwarded-For` entry. Set `remote` if Gnat is exposed directly to the internet, or a header name your proxy always overwrites |
 | `GNAT_DASHBOARD_PASSWORD` | required | Gates the dashboard and all `/api/stats` and `/api/export` endpoints |
 | `GNAT_SITES` | required | The domains this instance tracks, comma-separated (`example.com,blog.example.com`). Names are matched in lower case against the `Origin` of incoming events. The first one is the dashboard's default. Removing a site from the list stops it accepting events and hides it from the dashboard, but keeps its data; listing it again brings everything back |

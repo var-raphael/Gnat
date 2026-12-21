@@ -25,6 +25,8 @@
 	var isActive = true;
 	var inactivityTimer = null;
 	var pageLeft = false;
+	var previousUrl = null; // the in-app page we navigated from, for 404 reports
+	var notFoundPath = null; // path already reported as a 404, so it's sent once
 
 	// --- identity ---
 
@@ -168,12 +170,73 @@
 		}, true);
 	}
 
+	// --- page speed and 404s ---
+	//
+	// Both come from the browser's navigation timing entry, which only
+	// exists for the page the browser actually loaded; client-side route
+	// changes don't produce one, so they're neither timed nor checked.
+
+	function navigationEntry() {
+		try {
+			var entries = performance.getEntriesByType("navigation");
+			return entries && entries.length ? entries[0] : null;
+		} catch (e) {
+			return null;
+		}
+	}
+
+	// Milliseconds from navigation start to the end of the load event,
+	// or 0 when the browser can't say.
+	function pageLoadTime() {
+		var nav = navigationEntry();
+		if (nav && nav.loadEventEnd > 0) {
+			// a prerendered page counts from when it was shown
+			return Math.round(nav.loadEventEnd - (nav.activationStart || 0));
+		}
+		var t = performance && performance.timing;
+		if (t && t.loadEventEnd > 0 && t.navigationStart > 0) {
+			return t.loadEventEnd - t.navigationStart;
+		}
+		return 0;
+	}
+
+	function trackPageLoad() {
+		var ms = pageLoadTime();
+		// 0 means no real measurement; ten minutes means the tab sat in
+		// the background mid-load. Neither says anything about the page.
+		if (ms <= 0 || ms > 600000) return;
+		send("page_load", { path: currentPath, load_ms: ms });
+	}
+
+	// Reports the current page as a 404. Called automatically when the
+	// browser says the page itself was a 404, and by gnat.notFound() for
+	// sites that render their 404 page in the browser.
+	function trackNotFound() {
+		if (notFoundPath === currentPath) return;
+		notFoundPath = currentPath;
+		send("page_not_found", {
+			path: currentPath,
+			referrer: previousUrl || document.referrer || null
+		});
+	}
+
+	function whenLoaded(fn) {
+		if (document.readyState === "complete") {
+			setTimeout(fn, 0);
+		} else {
+			// setTimeout so the load event has finished and loadEventEnd is set
+			window.addEventListener("load", function () { setTimeout(fn, 0); });
+		}
+	}
+
 	function handleRouteChange() {
 		var newPath = location.pathname;
 		if (newPath === currentPath) return;
 
 		trackPageviewEnd();
 
+		previousUrl = location.origin + currentPath;
+		notFoundPath = null;
 		currentPath = newPath;
 		activeTime = 0;
 		lastActivityTime = Date.now();
@@ -194,6 +257,15 @@
 
 	trackPageview();
 	startHeartbeat();
+
+	// responseStatus is the HTTP status of the page itself. Browsers
+	// that don't expose it leave it undefined, so nothing is reported;
+	// those sites can call gnat.notFound() from their 404 page instead.
+	var firstNav = navigationEntry();
+	if (firstNav && firstNav.responseStatus === 404) {
+		trackNotFound();
+	}
+	whenLoaded(trackPageLoad);
 
 	var activityEvents = ["mousedown", "mousemove", "keypress", "scroll", "touchstart", "click"];
 	activityEvents.forEach(function (evt) {
@@ -242,6 +314,13 @@
 	// --- public API ---
 
 	window.gnat = {
+		// Report the current page as a 404. Call it from a 404 page that
+		// the browser renders itself (a single-page app's "not found"
+		// view), where the server answered 200. Safe to call more than
+		// once per page: it only counts once.
+		notFound: function () {
+			trackNotFound();
+		},
 		track: function (eventName, properties) {
 			if (!eventName) {
 				console.warn("gnat: track() requires an event name");

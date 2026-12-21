@@ -81,3 +81,43 @@ func TestMaxConns(t *testing.T) {
 		t.Fatalf("default should be 0, got %v %v", cfg, err)
 	}
 }
+
+func TestSlowPageSeconds(t *testing.T) {
+	cases := []struct {
+		name, value string
+		want        float64
+		wantErr     bool
+	}{
+		{"unset means the default", "", 5, false},
+		{"a whole number", "10", 10, false},
+		{"a fraction, with spaces", " 2.5 ", 2.5, false},
+		{"the lowest allowed", "0.5", 0.5, false},
+		{"the highest allowed", "120", 120, false},
+		{"too low", "0.2", 0, true},
+		{"zero", "0", 0, true},
+		{"negative", "-3", 0, true},
+		{"too high", "500", 0, true},
+		{"not a number", "abc", 0, true},
+		{"a unit on the end", "10s", 0, true},
+		{"not a finite number", "NaN", 0, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			setBase(t)
+			t.Setenv("GNAT_SLOW_PAGE_SECONDS", c.value)
+			cfg, err := Load()
+			if c.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "GNAT_SLOW_PAGE_SECONDS") {
+					t.Fatalf("err = %v, want one naming GNAT_SLOW_PAGE_SECONDS", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Performance.SlowPageSeconds != c.want {
+				t.Errorf("SlowPageSeconds = %v, want %v", cfg.Performance.SlowPageSeconds, c.want)
+			}
+		})
+	}
+}

@@ -29,6 +29,38 @@ func scopeSite(db *gorm.DB, site string) (*gorm.DB, error) {
 	return scoped, err
 }
 
+// ---- get_site_health --------------------------------------------------------
+
+type siteHealthInput struct {
+	From        string  `json:"from,omitempty" jsonschema:"start date, YYYY-MM-DD, inclusive. Omit for the last 7 days."`
+	To          string  `json:"to,omitempty" jsonschema:"end date, YYYY-MM-DD, inclusive. Omit to default to today."`
+	Site        string  `json:"site,omitempty" jsonschema:"which tracked site to read, by domain (see list_sites). Omit for the default site."`
+	SlowSeconds float64 `json:"slow_seconds,omitempty" jsonschema:"flag page loads slower than this many seconds. Omit for the instance default (5 unless the owner changed it)."`
+}
+
+func getSiteHealth(db *gorm.DB, defaultSlowMS int64) sdk.ToolHandlerFor[siteHealthInput, query.HealthReport] {
+	return func(ctx context.Context, req *sdk.CallToolRequest, in siteHealthInput) (*sdk.CallToolResult, query.HealthReport, error) {
+		from, to, err := query.ParseDateRange(in.From, in.To)
+		if err != nil {
+			return nil, query.HealthReport{}, err
+		}
+		db, err := scopeSite(db, in.Site)
+		if err != nil {
+			return nil, query.HealthReport{}, err
+		}
+		slowMS := defaultSlowMS
+		if in.SlowSeconds > 0 {
+			slowMS = query.ClampSlowThresholdMS(int64(in.SlowSeconds * 1000))
+		}
+		report, err := query.GetHealth(db, from, to, slowMS)
+		if err != nil {
+			return nil, query.HealthReport{}, err
+		}
+		report.DefaultSlowThresholdMS = defaultSlowMS
+		return nil, report, nil
+	}
+}
+
 // ---- list_sites ------------------------------------------------------------
 
 type listSitesInput struct{}

@@ -30,6 +30,19 @@ type RetentionConfig struct {
 	RawEventsDays int
 }
 
+// The slowest a page may be before it is flagged as slow, in seconds.
+// GNAT_SLOW_PAGE_SECONDS sets the default; the dashboard lets anyone
+// try another value without touching the config.
+const (
+	DefaultSlowPageSeconds = 5.0
+	MinSlowPageSeconds     = 0.5
+	MaxSlowPageSeconds     = 120.0
+)
+
+type PerformanceConfig struct {
+	SlowPageSeconds float64
+}
+
 type AIConfig struct {
 	Provider string // anthropic, openai, mistral, ollama
 	Model    string
@@ -44,6 +57,9 @@ type Config struct {
 	Database  DatabaseConfig
 	Retention RetentionConfig
 	AI        AIConfig
+
+	// Performance holds the page-speed settings (see PerformanceConfig).
+	Performance PerformanceConfig
 
 	// APIKey authorizes writes to /api/event only. It is never used to
 	// protect the dashboard or stats endpoints — see DashboardPassword.
@@ -92,7 +108,13 @@ type Config struct {
 // earlier in main() if you want local .env support, this function only
 // ever looks at the process environment.
 func Load() (*Config, error) {
+	slowPageSeconds, err := parseSlowPageSeconds(os.Getenv("GNAT_SLOW_PAGE_SECONDS"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid config: %w", err)
+	}
+
 	cfg := &Config{
+		Performance: PerformanceConfig{SlowPageSeconds: slowPageSeconds},
 		Server: ServerConfig{
 			// PORT takes priority when present: most PaaS hosts
 			// (Render, Heroku, Railway) inject PORT and require the
@@ -141,6 +163,23 @@ func Load() (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// parseSlowPageSeconds reads GNAT_SLOW_PAGE_SECONDS. Unset means the
+// default. A value that isn't a sensible number is an error rather than
+// a silent fallback: someone who typed "10s" or "0" should find out at
+// startup, not wonder why pages are flagged at 5.
+func parseSlowPageSeconds(raw string) (float64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return DefaultSlowPageSeconds, nil
+	}
+	f, err := strconv.ParseFloat(raw, 64)
+	if err != nil || !(f >= MinSlowPageSeconds && f <= MaxSlowPageSeconds) {
+		return 0, fmt.Errorf("GNAT_SLOW_PAGE_SECONDS must be a number of seconds between %g and %g (got %q)",
+			MinSlowPageSeconds, MaxSlowPageSeconds, raw)
+	}
+	return f, nil
 }
 
 func envString(key, def string) string {

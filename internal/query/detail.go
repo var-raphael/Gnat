@@ -593,7 +593,7 @@ func detailCustomEvents(db *gorm.DB, from, to time.Time, f DetailFilters, scope 
 	}
 	err := applyColumnFiltersNoPath(db.Table("events"), f).
 		Select("event_name, distinct_id, properties").
-		Where("event_name NOT IN (?, ?, ?) AND timestamp BETWEEN ? AND ?", "pageview", "pageview_end", "heartbeat", from, to).
+		Where("event_name NOT IN ? AND timestamp BETWEEN ? AND ?", trackerEvents, from, to).
 		Scan(&rows).Error
 	if err != nil {
 		return nil, 0, err

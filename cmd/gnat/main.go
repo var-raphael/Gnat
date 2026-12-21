@@ -120,6 +120,11 @@ func main() {
 	mux.HandleFunc("/api/stats/pages", dashAuth.RequireSession(query.TopPagesHandler(db)))
 	mux.HandleFunc("/api/stats/traffic-sources", dashAuth.RequireSession(query.TrafficSourcesHandler(db)))
 	mux.HandleFunc("/api/stats/custom-events", dashAuth.RequireSession(query.CustomEventsHandler(db)))
+
+	// A page is flagged as slow past this many milliseconds; the
+	// dashboard can try another value per request.
+	defaultSlowMS := query.ClampSlowThresholdMS(int64(cfg.Performance.SlowPageSeconds * 1000))
+	mux.HandleFunc("/api/stats/health", dashAuth.RequireSession(query.HealthHandler(db, defaultSlowMS)))
 	mux.HandleFunc("/api/stats/summary", dashAuth.RequireSession(query.StatsSummaryHandler(db)))
 	mux.HandleFunc("/api/stats/live", dashAuth.RequireSession(query.LiveVisitorsHandler(db)))
 	mux.HandleFunc("/api/export", dashAuth.RequireSession(query.ExportHandler(db)))
@@ -131,7 +136,7 @@ func main() {
 	mux.HandleFunc("/api/dashboard/mcp-token", dashAuth.RequireSession(auth.McpTokenStatusHandler(mcpTokenStore)))
 	mux.HandleFunc("/api/dashboard/mcp-token/generate", dashAuth.RequireSession(auth.McpTokenGenerateHandler(mcpTokenStore)))
 
-	mcpHandler := gnatmcp.Handler(db, func(h http.HandlerFunc) http.HandlerFunc {
+	mcpHandler := gnatmcp.Handler(db, defaultSlowMS, func(h http.HandlerFunc) http.HandlerFunc {
 		return auth.McpTokenMiddleware(mcpTokenStore, h)
 	})
 	mux.Handle("/mcp/sse", mcpHandler)

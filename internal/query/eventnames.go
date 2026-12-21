@@ -24,7 +24,7 @@ func EventNamesHandler(db *gorm.DB) http.HandlerFunc {
 
 		var names []string
 		err := db.Table("events").
-			Where("event_name != ?", "heartbeat").
+			Where("event_name NOT IN ?", []string{"heartbeat", "page_load"}).
 			Distinct("event_name").
 			Order("event_name").
 			Pluck("event_name", &names).Error
