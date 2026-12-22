@@ -123,6 +123,7 @@ function gnatDashboard() {
 		healthLoading: false,
 		slowSeconds: null, // the viewer's own slow-load threshold; null means the server default
 		defaultSlowSeconds: null,
+		botFilter: [], // bot names picked in the filter sheet, narrows the Bots & AI tab
 		bots: null, // payload from /api/stats/bots, or null before the tab is first opened
 		botsLoading: false,
 
@@ -264,6 +265,7 @@ function gnatDashboard() {
 		// Several loaders keep the old data when a request fails, which
 		// is right for a refresh but wrong across sites.
 		resetSiteData() {
+			this.botFilter = [];
 			this.clearFilters();
 			this.stats = {};
 			this.visitorsOverTime = { points: [] };
@@ -1280,14 +1282,22 @@ function gnatDashboard() {
 
 		_referrerMatch(domain) {
 			const socialIcons = [
+				// AI tools first. Logos are drawn with a CSS mask (.ai-logo).
+				{ match: "chatgpt", icon: "ai-logo ai-logo-openai", color: "var(--fg)" },
+				{ match: "openai", icon: "ai-logo ai-logo-openai", color: "var(--fg)" },
+				{ match: "claude.ai", icon: "ai-logo ai-logo-claude", color: "#d97757" },
+				{ match: "perplexity", icon: "ai-logo ai-logo-perplexity", color: "#22b8cd" },
+				{ match: "gemini.google", icon: "ai-logo ai-logo-gemini", color: "#8e75ff" },
+				{ match: "copilot", icon: "ai-logo ai-logo-copilot", color: "#38bdf8" },
+				{ match: "deepseek", icon: "ai-logo ai-logo-deepseek", color: "#4d6bfe" },
 				// t.co and x.com are both X (formerly Twitter) — t.co is X's
 				// own link-shortener domain, x.com is the site itself.
 				// badge: true means render a black circular badge behind a
 				// white glyph (see .brand-badge in CSS) instead of a plain
 				// colored icon — X's real black doesn't have contrast as a
 				// plain glyph color against either theme's background.
-				{ match: "t.co", icon: "fa-brands fa-x-twitter", color: "#fff", badge: true },
-				{ match: "x.com", icon: "fa-brands fa-x-twitter", color: "#fff", badge: true },
+				{ match: "t.co", host: true, icon: "fa-brands fa-x-twitter", color: "#fff", badge: true },
+				{ match: "x.com", host: true, icon: "fa-brands fa-x-twitter", color: "#fff", badge: true },
 				{ match: "twitter", icon: "fa-brands fa-x-twitter", color: "#fff", badge: true },
 				{ match: "facebook", icon: "fa-brands fa-facebook", color: "#1877f2" },
 				{ match: "instagram", icon: "fa-brands fa-instagram", color: "#e1306c" },
@@ -1307,7 +1317,8 @@ function gnatDashboard() {
 				{ match: "yahoo", icon: "fa-brands fa-yahoo", color: "#720e9e" },
 				{ match: "duckduckgo", icon: "fa-brands fa-searchengin", color: "#de5833" },
 			];
-			return socialIcons.find((s) => domain.includes(s.match));
+			// short domains must match the host itself: "chatgpt.com" contains "t.co"
+			return socialIcons.find((s) => (s.host ? domain === s.match || domain.endsWith("." + s.match) : domain.includes(s.match)));
 		},
 
 		// ---- export ------------------------------------------------------
@@ -1870,12 +1881,18 @@ and top referrers for the last 7 days."`,
 		// seconds old is reused. loadAll passes force when it knows the
 		// site or range changed.
 		async loadBots(force = false) {
-			const keyNow = () => `${this.site}|${this.dateRangeParams()}`;
+			const filterParams = () => {
+				const p = new URLSearchParams();
+				this.botFilter.forEach((v) => p.append("bot", v));
+				for (const dim of ["country", "path"]) (this.detailFilters[dim] || []).forEach((v) => p.append(dim, v));
+				return p.toString();
+			};
+			const keyNow = () => `${this.site}|${this.dateRangeParams()}|${filterParams()}`;
 			const key = keyNow();
 			if (!force && this.bots && key === this._botsKey && Date.now() - this._botsAt < 30000) return;
 
 			this.botsLoading = true;
-			const data = await this.fetchJSON(`/api/stats/bots?${this.dateRangeParams()}`);
+			const data = await this.fetchJSON(`/api/stats/bots?${this.dateRangeParams()}&${filterParams()}`);
 			this.botsLoading = false;
 			// The site or range may have changed while this was in flight;
 			// that newer request owns the screen, so drop this answer.
@@ -2066,10 +2083,36 @@ and top referrers for the last 7 days."`,
 				{ dim: "browser", label: "Browser", hint: "Chrome, Safari…", icon: "fa-solid fa-window-maximize", color: "#22d3ee" },
 				{ dim: "os", label: "OS", hint: "Android, iOS, Windows…", icon: "fa-solid fa-microchip", color: "#facc15" },
 				{ dim: "event", label: "Custom event", hint: "Visitors who did something", icon: "fa-solid fa-bolt", color: "#f472b6" },
-			].map((d) => ({ ...d, active: (this.detailFilters[d.dim] || []).length }));
+				{ dim: "bot", label: "Bots & AI", hint: "Crawlers and AI assistants", icon: "fa-solid fa-robot", color: "#a78bfa", wide: true },
+			].map((d) => ({ ...d, active: this.pickedValues(d.dim).length }));
+		},
+
+		// The values currently applied for a field.
+		pickedValues(dim) {
+			return dim === "bot" ? this.botFilter : this.detailFilters[dim] || [];
+		},
+
+		// The chips on the Bots & AI tab: only the filters that apply there.
+		botChips() {
+			const shared = this.detailFilterEntries().filter((c) => c.dim === "country" || c.dim === "path");
+			if (!this.botFilter.length) return shared;
+			return shared.concat({ dim: "bot", label: this.botFilter.join(", ") });
+		},
+
+		removeBotChip(dim) {
+			if (dim === "bot") this.botFilter = [];
+			else this.removeDetailFilter(dim);
+			this.loadBots();
+		},
+
+		clearBotFilters() {
+			this.botFilter = [];
+			this.clearFilters();
+			this.loadBots();
 		},
 
 		openFilterSheet() {
+			this.loadBots(); // the bot choices come from this payload
 			this.filterSheetStep = "dims";
 			this.filterSearch = "";
 			this.filterSheetOpen = true;
@@ -2083,7 +2126,7 @@ and top referrers for the last 7 days."`,
 
 		chooseFilterDim(dim) {
 			this.filterDraftDim = dim;
-			this.filterDraftSelected = [...(this.detailFilters[dim] || [])];
+			this.filterDraftSelected = [...this.pickedValues(dim)];
 			this.filterSearch = "";
 			this.filterSheetStep = "values";
 		},
@@ -2105,12 +2148,22 @@ and top referrers for the last 7 days."`,
 		filterOptions(dim) {
 			const from = (rows, valueKey, labelKey) =>
 				rows.map((r) => ({ value: r[valueKey], label: r[labelKey] || r[valueKey], count: r.count }));
+			const onBots = this.activeTab === "bots" && this.bots;
+			// adds values only bots have (their pages and countries)
+			const merge = (base, extra) => base.concat(extra.filter((e) => !base.some((b) => b.value === e.value)));
 			switch (dim) {
+				case "bot": {
+					const all = (this.bots && this.bots.all_bots) || [];
+					const rows = all.map((b) => ({ value: b.name, label: b.name, count: b.hits, cls: b.class }));
+					return rows.filter((r, i) => rows.findIndex((o) => o.value === r.value) === i);
+				}
 				case "path":
+					if (onBots) return merge(from(this.topPages, "label", "label"), this.bots.paths.map((r) => ({ value: r.value, label: r.value, count: null })));
 					return from(this.topPages, "label", "label");
 				case "referrer":
 					return [{ value: "Direct", label: "Direct", count: null }].concat(from(this.topReferrers, "label", "label"));
 				case "country":
+					if (onBots) return merge(from(this.countries, "code", "name"), this.bots.countries.map((r) => ({ value: r.value, label: this.detailFilterLabel("country", r.value), count: null })));
 					return from(this.countries, "code", "name");
 				case "device":
 					return from(this.devices, "type", "type");
@@ -2166,6 +2219,15 @@ and top referrers for the last 7 days."`,
 
 		applyFilterSheet() {
 			const dim = this.filterDraftDim;
+			const onBots = this.activeTab === "bots";
+			if (dim === "bot") {
+				this.botFilter = [...this.filterDraftSelected];
+				this.filterSheetOpen = false;
+				if (onBots) this.loadBots();
+				else this.setTab("bots"); // loads with the new filter
+				window.scrollTo({ top: 0, behavior: "smooth" });
+				return;
+			}
 			const next = { ...this.detailFilters };
 			if (this.filterDraftSelected.length > 0) next[dim] = [...this.filterDraftSelected];
 			else delete next[dim];
@@ -2174,9 +2236,12 @@ and top referrers for the last 7 days."`,
 			this.syncFiltersToURL();
 			if (!this.hasFilters) {
 				this.clearFilters();
+				if (onBots) this.loadBots();
 				return;
 			}
-			if (this.activeTab !== "overview") this.setTab("overview");
+			// country and page also narrow the bot numbers, so stay put for those
+			if (onBots && (dim === "country" || dim === "path")) this.loadBots();
+			else if (this.activeTab !== "overview") this.setTab("overview");
 			window.scrollTo({ top: 0, behavior: "smooth" });
 			this.loadDetail();
 		},
@@ -2207,6 +2272,7 @@ and top referrers for the last 7 days."`,
 					browser: "Browser",
 					os: "OS",
 					event: "Event",
+					bot: "Bots & AI",
 				}[dim] || dim
 			);
 		},

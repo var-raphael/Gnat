@@ -1611,6 +1611,10 @@ code {
 	padding-top: 8px;
 }
 
+.filter-dim-tile.is-wide {
+	grid-column: 1 / -1;
+}
+
 .filter-dim-tile {
 	position: relative;
 	display: flex;
@@ -2426,6 +2430,39 @@ code {
 	display: flex;
 	align-items: center;
 	gap: 6px;
+}
+
+.ai-logo {
+	display: inline-block;
+	width: 1em;
+	height: 1em;
+	background: currentColor;
+	-webkit-mask: var(--logo) center / contain no-repeat;
+	mask: var(--logo) center / contain no-repeat;
+}
+
+.ai-logo-openai {
+	--logo: url("https://unpkg.com/@lobehub/icons-static-svg@latest/icons/openai.svg");
+}
+
+.ai-logo-claude {
+	--logo: url("https://unpkg.com/@lobehub/icons-static-svg@latest/icons/claude.svg");
+}
+
+.ai-logo-perplexity {
+	--logo: url("https://unpkg.com/@lobehub/icons-static-svg@latest/icons/perplexity.svg");
+}
+
+.ai-logo-gemini {
+	--logo: url("https://unpkg.com/@lobehub/icons-static-svg@latest/icons/gemini.svg");
+}
+
+.ai-logo-copilot {
+	--logo: url("https://unpkg.com/@lobehub/icons-static-svg@latest/icons/copilot.svg");
+}
+
+.ai-logo-deepseek {
+	--logo: url("https://unpkg.com/@lobehub/icons-static-svg@latest/icons/deepseek.svg");
 }
 
 .bot-country-chips {

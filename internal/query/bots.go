@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -75,7 +76,49 @@ type SuspectedVisitor struct {
 	Reasons   []string `json:"reasons"`
 }
 
+// BotFilters narrows the identified-bot statistics. Values within a
+// field are OR'd, fields are AND'd.
+type BotFilters struct {
+	Bot     []string
+	Country []string
+	Path    []string
+}
+
+func (f BotFilters) apply(q *gorm.DB) *gorm.DB {
+	if len(f.Bot) > 0 {
+		q = q.Where("bot_name IN ?", f.Bot)
+	}
+	if len(f.Country) > 0 {
+		q = q.Where("country IN ?", f.Country)
+	}
+	if len(f.Path) > 0 {
+		var conds []string
+		var args []any
+		for _, p := range f.Path {
+			if strings.HasSuffix(p, "*") {
+				conds = append(conds, "path LIKE ?")
+				args = append(args, strings.TrimSuffix(p, "*")+"%")
+			} else {
+				conds = append(conds, "path = ?")
+				args = append(args, p)
+			}
+		}
+		q = q.Where("("+strings.Join(conds, " OR ")+")", args...)
+	}
+	return q
+}
+
+// BotOption is one bot the filter sheet can offer.
+type BotOption struct {
+	Name  string `json:"name"`
+	Class string `json:"class"`
+	Hits  int64  `json:"hits"`
+}
+
 type BotStats struct {
+	// AllBots ignores the filters, so the choices don't shrink once one is picked.
+	AllBots []BotOption `json:"all_bots"`
+
 	// Bots that identified themselves (stored in bot_hits).
 	TotalHits      int64 `json:"total_hits"`
 	AIHits         int64 `json:"ai_hits"`
@@ -84,11 +127,11 @@ type BotStats struct {
 	// dashboard can explain why crawlers are missing until it's set up.
 	ServerIngest bool `json:"server_ingest"`
 
-	Classes   []BotCount `json:"classes"`
-	Agents    []BotAgent `json:"agents"`
-	Countries []BotCount `json:"countries"`
-	Paths     []BotCount `json:"paths"`
-	Timeline  []BotDay   `json:"timeline"`
+	Classes   []BotCount  `json:"classes"`
+	Agents    []BotAgent  `json:"agents"`
+	Countries []BotCount  `json:"countries"`
+	Paths     []BotCount  `json:"paths"`
+	Timeline  []BotDay    `json:"timeline"`
 	Recent    []BotHitRow `json:"recent"`
 
 	// Visitors that look human but score as bots (stored in events).
@@ -116,7 +159,12 @@ func BotsHandler(db *gorm.DB) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		stats, err := GetBotStats(db, from, to)
+		q := r.URL.Query()
+		stats, err := GetBotStats(db, from, to, BotFilters{
+			Bot:     cleanValues(q["bot"]),
+			Country: cleanValues(q["country"]),
+			Path:    cleanValues(q["path"]),
+		})
 		if err != nil {
 			http.Error(w, "query failed", http.StatusInternalServerError)
 			return
@@ -126,8 +174,13 @@ func BotsHandler(db *gorm.DB) http.HandlerFunc {
 	}
 }
 
-func GetBotStats(db *gorm.DB, from, to time.Time) (BotStats, error) {
+func GetBotStats(db *gorm.DB, from, to time.Time, filters ...BotFilters) (BotStats, error) {
+	var f BotFilters
+	if len(filters) > 0 {
+		f = filters[0]
+	}
 	stats := BotStats{
+		AllBots:            []BotOption{},
 		Classes:            []BotCount{},
 		Agents:             []BotAgent{},
 		Countries:          []BotCount{},
@@ -138,7 +191,7 @@ func GetBotStats(db *gorm.DB, from, to time.Time) (BotStats, error) {
 		Suspected:          []SuspectedVisitor{},
 	}
 
-	if err := identifiedBots(db, from, to, &stats); err != nil {
+	if err := identifiedBots(db, from, to, f, &stats); err != nil {
 		return stats, err
 	}
 	if err := suspectedVisitors(db, from, to, &stats); err != nil {
@@ -148,19 +201,38 @@ func GetBotStats(db *gorm.DB, from, to time.Time) (BotStats, error) {
 }
 
 // identifiedBots fills in everything that comes from the bot_hits table.
-func identifiedBots(db *gorm.DB, from, to time.Time, stats *BotStats) error {
+func identifiedBots(db *gorm.DB, from, to time.Time, f BotFilters, stats *BotStats) error {
 	driver := db.Dialector.Name()
 	const rng = "timestamp BETWEEN ? AND ?"
+	hits := func() *gorm.DB { return f.apply(db.Table("bot_hits")) }
 
-	if err := db.Table("bot_hits").Where(rng, from, to).Count(&stats.TotalHits).Error; err != nil {
-		return err
+	var options []struct {
+		BotName  string
+		BotClass string
+		Hits     int64
 	}
 	if err := db.Table("bot_hits").
+		Select("bot_name, bot_class, count(*) as hits").
+		Where(rng, from, to).
+		Group("bot_name, bot_class").
+		Order("hits DESC").
+		Limit(100).
+		Scan(&options).Error; err != nil {
+		return err
+	}
+	for _, o := range options {
+		stats.AllBots = append(stats.AllBots, BotOption{Name: o.BotName, Class: o.BotClass, Hits: o.Hits})
+	}
+
+	if err := hits().Where(rng, from, to).Count(&stats.TotalHits).Error; err != nil {
+		return err
+	}
+	if err := hits().
 		Where(rng+" AND bot_class IN ?", from, to, aiBotClasses).
 		Count(&stats.AIHits).Error; err != nil {
 		return err
 	}
-	if err := db.Table("bot_hits").Where(rng, from, to).
+	if err := hits().Where(rng, from, to).
 		Distinct("bot_name").Count(&stats.IdentifiedBots).Error; err != nil {
 		return err
 	}
@@ -178,7 +250,7 @@ func identifiedBots(db *gorm.DB, from, to time.Time, stats *BotStats) error {
 	// Breakdowns: bot class, country, path.
 	breakdown := func(column string, extraWhere string, limit int) ([]BotCount, error) {
 		var rows []countRow
-		q := db.Table("bot_hits").
+		q := hits().
 			Select(column+" as value, count(*) as count").
 			Where(rng, from, to)
 		if extraWhere != "" {
@@ -214,7 +286,7 @@ func identifiedBots(db *gorm.DB, from, to time.Time, stats *BotStats) error {
 		Paths    int64
 		LastSeen string
 	}
-	err = db.Table("bot_hits").
+	err = hits().
 		Select("bot_name, bot_class, count(*) as hits, count(distinct path) as paths, MAX(timestamp) as last_seen").
 		Where(rng, from, to).
 		Group("bot_name, bot_class").
@@ -240,7 +312,7 @@ func identifiedBots(db *gorm.DB, from, to time.Time, stats *BotStats) error {
 		Flag int
 		N    int64
 	}
-	err = db.Table("bot_hits").
+	err = hits().
 		Select(dialect.DateTrunc(driver, "timestamp")+" as day, CASE WHEN bot_class IN ('ai','ai-user') THEN 1 ELSE 0 END as flag, count(*) as n").
 		Where(rng, from, to).
 		Group("day, flag").
@@ -281,7 +353,7 @@ func identifiedBots(db *gorm.DB, from, to time.Time, stats *BotStats) error {
 		UserAgent  string
 		DataCenter *bool
 	}
-	err = db.Table("bot_hits").
+	err = hits().
 		Select("timestamp, bot_name, bot_class, COALESCE(path,'') as path, COALESCE(country,'') as country, source, COALESCE(user_agent,'') as user_agent, data_center").
 		Where(rng, from, to).
 		Order("timestamp DESC").

@@ -819,6 +819,22 @@
 
 		<div x-show="activeTab === 'bots'">
 
+			<div class="filter-bar">
+				<div class="filter-chips">
+					<template x-for="chip in botChips()" :key="chip.dim">
+						<span class="filter-chip">
+							<button class="filter-chip-main" @click="editFilter(chip.dim)" :aria-label="'Edit ' + detailDimLabel(chip.dim) + ' filter'">
+								<span class="filter-chip-dim" x-text="detailDimLabel(chip.dim)"></span>
+								<span class="filter-chip-value" x-text="chip.label"></span>
+							</button>
+							<button class="filter-chip-x" @click="removeBotChip(chip.dim)" :aria-label="'Remove ' + detailDimLabel(chip.dim) + ' filter'">×</button>
+						</span>
+					</template>
+					<button class="filter-add-btn" @click="openFilterSheet()"><i class="fa-solid fa-plus"></i> Filter</button>
+					<button class="filter-clear-btn" x-show="botChips().length > 0" @click="clearBotFilters()">Clear all</button>
+				</div>
+			</div>
+
 			<div class="load-bar" x-show="botsLoading" x-cloak role="progressbar" aria-label="Loading"></div>
 
 			<template x-if="botsLoading && !bots">
@@ -1497,7 +1513,7 @@ and top referrers for the last 7 days."</code></pre>
 				<!-- step 1: pick a field -->
 				<div class="filter-dims" x-show="filterSheetStep === 'dims'">
 					<template x-for="d in filterDims()" :key="d.dim">
-						<button class="filter-dim-tile" @click="chooseFilterDim(d.dim)">
+						<button class="filter-dim-tile" :class="d.wide && 'is-wide'" @click="chooseFilterDim(d.dim)">
 							<span class="filter-dim-icon" :style="`--tile-color:${d.color}`"><i :class="d.icon"></i></span>
 							<span class="filter-dim-label" x-text="d.label"></span>
 							<span class="filter-dim-hint" x-text="d.hint"></span>
@@ -1523,6 +1539,15 @@ and top referrers for the last 7 days."</code></pre>
 								<template x-if="filterDraftDim === 'country'">
 									<img :src="countryFlagUrl(row.value)" alt="" class="flag-img" loading="lazy" @error="$el.style.display='none'" />
 								</template>
+								<template x-if="filterDraftDim === 'bot'">
+									<span class="breakdown-row-icon">
+										<template x-if="botIcon(row.value, row.cls).logo"><img class="bot-logo" :src="botIcon(row.value, row.cls).logo" alt="" loading="lazy" @error="$el.style.display='none'" /></template>
+										<template x-if="!botIcon(row.value, row.cls).logo"><i :class="botIcon(row.value, row.cls).icon" :style="`color:${botIcon(row.value, row.cls).color}`"></i></template>
+									</span>
+								</template>
+								<template x-if="['referrer', 'device', 'browser', 'os'].includes(filterDraftDim)">
+									<span class="breakdown-row-icon"><i :class="detailRowIcon(filterDraftDim, row.value).cls" :style="`color:${detailRowIcon(filterDraftDim, row.value).color}`"></i></span>
+								</template>
 								<span class="filter-option-label" x-text="row.label"></span>
 								<span class="badge-404" x-show="filterDraftDim === 'path' && is404(row.value)">404</span>
 								<span class="filter-option-count" x-show="row.count !== null && row.count !== undefined" x-text="row.count"></span>
@@ -1536,7 +1561,7 @@ and top referrers for the last 7 days."</code></pre>
 			<div class="filter-sheet-foot" x-show="filterSheetStep === 'values'">
 				<button class="filter-foot-clear" @click="filterDraftSelected = []" x-show="filterDraftSelected.length > 0">Clear</button>
 				<button class="filter-foot-apply" @click="applyFilterSheet()"
-					x-text="filterDraftSelected.length ? 'Apply (' + filterDraftSelected.length + ')' : ((detailFilters[filterDraftDim] || []).length ? 'Remove filter' : 'Apply')"></button>
+					x-text="filterDraftSelected.length ? 'Apply (' + filterDraftSelected.length + ')' : (pickedValues(filterDraftDim).length ? 'Remove filter' : 'Apply')"></button>
 			</div>
 		</div>
 	</div>
