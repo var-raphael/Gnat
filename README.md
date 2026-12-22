@@ -1,8 +1,13 @@
 <p align="center">
-  <img src="assets/gnat-logo.svg" width="96" height="96" alt="Gnat logo" />
+  <img src="assets/gnat-banner.svg" width="100%" alt="Gnat: small, quiet, everywhere. Self-hosted analytics in a single Go binary." />
 </p>
 
-<h1 align="center">Gnat</h1>
+<p align="center">
+  <a href="https://github.com/var-raphael/gnat/releases/latest"><img src="https://img.shields.io/github/v/release/var-raphael/gnat?color=2dd4bf" alt="Latest release" /></a>
+  <a href="https://github.com/var-raphael/gnat/actions/workflows/ci.yml"><img src="https://github.com/var-raphael/gnat/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <img src="https://img.shields.io/github/go-mod/go-version/var-raphael/gnat" alt="Go version" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License: AGPL-3.0" /></a>
+</p>
 
 <p align="center">
   Small, quiet, everywhere. Self-hosted analytics without the bloat.
@@ -342,6 +347,10 @@ Things to know:
 - In Docker, Render and similar hosts the file system is rebuilt on every deploy, so a self-installed update is lost on the next redeploy. Update the image or the deploy instead and use the notice.
 - Builds made with `go run` or `go build` report `dev` and never check for updates. Android (Termux) builds show the notice but must be updated by hand.
 - Going back to an older version does not undo database changes a newer version made. Gnat only ever adds tables and columns, so older versions keep working, but they won't use the newer data.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and report security issues as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
