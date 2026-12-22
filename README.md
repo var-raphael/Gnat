@@ -215,6 +215,24 @@ A reply of `"bot":true` means the hit was stored. Requests that don't look like 
 
 Bot and AI logos load from the [lobe-icons](https://github.com/lobehub/lobe-icons) CDN.
 
+## MCP tools
+
+The built-in MCP server lets AI agents query your analytics. Generate a token and copy the connection details from the dashboard's **MCP** tab.
+
+| Tool | What it returns |
+|---|---|
+| `list_sites` | The sites this instance tracks |
+| `get_traffic_overview` | Summary numbers, daily pageviews, top pages, referrers, traffic sources, countries, devices, browsers, OS and outbound links |
+| `get_filtered_stats` | Traffic narrowed by page, country, referrer, device, browser, OS or custom event |
+| `get_bot_traffic` | Crawlers and AI assistants, what they read, and visitors that behave like scripts. Filters by bot, country or page |
+| `get_custom_events` | Custom events with counts and property breakdowns |
+| `get_funnels` | Saved funnels with each step's count |
+| `get_retention` | The visitor retention curve |
+| `get_live_visitors` | Who is on the site right now |
+| `get_site_health` | Page load times, slow pages and 404s |
+
+Every tool except `list_sites` takes an optional `site`. Date-range tools default to the last 7 days.
+
 ## Configuration
 
 Every setting is an environment variable. There is no YAML or JSON config file, secrets and settings live in one place rather than split across a file and overrides.
