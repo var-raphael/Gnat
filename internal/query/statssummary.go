@@ -48,6 +48,9 @@ type StatsSummary struct {
 	BounceRateToday      statValue `json:"bounce_rate_today"`
 	RetentionRate7d      statValue `json:"retention_rate_7d"`
 	PagesPerSessionToday statValue `json:"pages_per_session_today"`
+	AIVisitsToday        statValue `json:"ai_visits_today"`
+	// AITopBotToday is the AI bot with the most requests today, if any.
+	AITopBotToday string `json:"ai_top_bot_today"`
 }
 
 type visitTimestamp struct {
@@ -229,6 +232,33 @@ func computeSummary(db *gorm.DB, now, todayStart, todayEnd, yesterdayStart, yest
 	ppsYesterday := pagesPerSession(yesterdaySessions)
 	result.PagesPerSessionToday = statValue{Value: ppsToday, DeltaPct: withDelta(pctChange(ppsToday, ppsYesterday))}
 
+	aiToday, err := countAIVisits(db, todayStart, todayEnd)
+	if err != nil {
+		return result, err
+	}
+	aiYesterday, err := countAIVisits(db, yesterdayStart, yesterdayEnd)
+	if err != nil {
+		return result, err
+	}
+	result.AIVisitsToday = statValue{Value: float64(aiToday), DeltaPct: withDelta(pctChange(float64(aiToday), float64(aiYesterday)))}
+
+	var topBot []struct {
+		BotName string
+		Hits    int64
+	}
+	if err := db.Table("bot_hits").
+		Select("bot_name, count(*) as hits").
+		Where("bot_class IN ? AND timestamp BETWEEN ? AND ?", aiBotClasses, todayStart, todayEnd).
+		Group("bot_name").
+		Order("hits DESC").
+		Limit(1).
+		Scan(&topBot).Error; err != nil {
+		return result, err
+	}
+	if len(topBot) > 0 {
+		result.AITopBotToday = topBot[0].BotName
+	}
+
 	cohorts, err := computeRetention(db, todayStart.AddDate(0, 0, -30), todayEnd)
 	if err != nil {
 		return result, err
@@ -259,6 +289,15 @@ func countDistinct(db *gorm.DB, column, extraWhere string, from, to time.Time) (
 func countWhere(db *gorm.DB, cond string, from, to time.Time, args ...interface{}) (int64, error) {
 	var count int64
 	err := db.Table("events").Where(cond, args...).Where("timestamp BETWEEN ? AND ?", from, to).Count(&count).Error
+	return count, err
+}
+
+// countAIVisits counts requests from AI crawlers and assistants.
+func countAIVisits(db *gorm.DB, from, to time.Time) (int64, error) {
+	var count int64
+	err := db.Table("bot_hits").
+		Where("bot_class IN ? AND timestamp BETWEEN ? AND ?", aiBotClasses, from, to).
+		Count(&count).Error
 	return count, err
 }
 

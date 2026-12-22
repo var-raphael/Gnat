@@ -383,6 +383,12 @@
 				<span class="stat-card-value" x-text="stats.pages_per_session_today ? stats.pages_per_session_today.value.toFixed(1) : '—'"></span>
 				<span class="stat-card-delta" :class="stats.pages_per_session_today?.delta_pct > 0 ? 'is-up' : 'is-down'" x-text="formatDelta(stats.pages_per_session_today?.delta_pct)"></span>
 			</div>
+			<div class="stat-card" tabindex="0" role="button" @click="setTab('bots')" @keydown.enter="setTab('bots')" data-tooltip="Requests today from AI crawlers and AI assistants. These are not counted as visitors. Tap to see which ones.">
+				<span class="stat-card-icon"><i class="fa-solid fa-robot"></i></span>
+				<span class="stat-card-label">AI Visits Today</span>
+				<span class="stat-card-value" x-text="stats.ai_visits_today?.value ?? '—'"></span>
+				<span class="stat-card-delta" :class="stats.ai_visits_today?.delta_pct > 0 ? 'is-up' : 'is-down'" x-text="[formatDelta(stats.ai_visits_today?.delta_pct), botSite(stats.ai_top_bot_today)].filter(Boolean).join(' · ')"></span>
+			</div>
 		</div>
 
 		<!-- live visitors -->
@@ -918,6 +924,7 @@
 									<span x-text="agent.paths + (agent.paths === 1 ? ' page' : ' pages')"></span>
 									<span>·</span>
 									<span x-text="'last ' + agent.last_seen"></span>
+									<span x-show="botSite(agent.name)" x-text="'· ' + botSite(agent.name)"></span>
 								</div>
 								<span class="bot-agent-hits" x-text="agent.hits"></span>
 							</div>
@@ -1050,6 +1057,7 @@
 									<span x-text="detailFilterLabel('country', hit.country) || 'Unknown'"></span>
 									<span>·</span>
 									<span x-text="hit.source === 'server' ? 'reported by server' : 'ran the tracker'"></span>
+									<span x-show="botSite(hit.name)" x-text="'· ' + botSite(hit.name)"></span>
 									<template x-if="hit.data_center"><span>· datacenter IP</span></template>
 								</div>
 							</div>

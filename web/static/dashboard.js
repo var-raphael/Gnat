@@ -1947,6 +1947,30 @@ and top referrers for the last 7 days."`,
 			return { logo: "", icon: `fa-solid ${byClass[cls] || "fa-spider"}`, color: this.botClassColor(cls) };
 		},
 
+		// The site behind a bot. Crawlers send no referrer, so this comes
+		// from the bot's name.
+		botSite(name) {
+			const n = (name || "").toLowerCase();
+			const sites = [
+				[/gpt|openai|oai-/, "chatgpt.com"],
+				[/claude|anthropic/, "claude.ai"],
+				[/perplexity/, "perplexity.ai"],
+				[/google-extended|gemini/, "gemini.google.com"],
+				[/google/, "google.com"],
+				[/meta-|facebook/, "meta.ai"],
+				[/mistral/, "chat.mistral.ai"],
+				[/deepseek/, "chat.deepseek.com"],
+				[/cohere/, "cohere.com"],
+				[/bytespider|bytedance/, "bytedance.com"],
+				[/amazon/, "amazon.com"],
+				[/apple/, "apple.com"],
+				[/ccbot|commoncrawl/, "commoncrawl.org"],
+				[/bing/, "bing.com"],
+			];
+			const hit = sites.find(([re]) => re.test(n));
+			return hit ? hit[1] : "";
+		},
+
 		botClassLabel(cls) {
 			return (
 				{
