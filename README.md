@@ -11,6 +11,7 @@
 <p align="center">
   <a href="#usage">Usage</a> ·
   <a href="#features">Features</a> ·
+  <a href="#tracking-bots-and-ai">Bots and AI</a> ·
   <a href="#why-gnat">Why Gnat</a> ·
   <a href="#configuration">Configuration</a> ·
   <a href="#roadmap">Roadmap</a> ·
@@ -151,8 +152,68 @@ Back on `/dashboard`, Top Pages, Custom Events, and Live Visitors should reflect
 - **SQLite, Postgres, or MySQL, your choice.** Pick the backend that fits how you already run infrastructure.
 - **Raw HTTP ingestion, no SDKs needed.** Any backend language can send events with a plain JSON POST.
 - **Funnels, cohorts, retention curves, and auto-discovered path analysis.** The analytical depth that most single-binary tools skip.
+- **Bots and AI tracking.** See which AI crawlers and assistants read your pages, kept separate from your visitor numbers.
+- **One filter for everything.** Slice by page, country, referrer, device, browser, OS, custom event or bot.
 - **Built-in MCP server.** AI agents and assistants can query your analytics directly, no separate export or import step.
 - **CSV, JSON, and raw SQL export.** It is your data, in a format you can actually use elsewhere.
+
+## Tracking bots and AI
+
+Crawlers such as GPTBot and ClaudeBot usually don't run JavaScript, so `tracker.js` never sees them. To count them, your site's server reports requests to Gnat.
+
+1. Set `GNAT_SERVER_KEY` on Gnat (16+ characters, different from `GNAT_API_KEY`).
+2. On your site's server, set the same `GNAT_SERVER_KEY`, plus `GNAT_URL` pointing at your Gnat instance.
+3. Report each page request. For Next.js, add `middleware.ts` to the project root, or to `src/` if your app lives there (Next.js 16 prefers the name `proxy.ts`, exporting `proxy`):
+
+```ts
+import { NextResponse, type NextRequest, type NextFetchEvent } from "next/server";
+
+export function middleware(req: NextRequest, event: NextFetchEvent) {
+  const url = process.env.GNAT_URL;
+  const key = process.env.GNAT_SERVER_KEY;
+
+  if (url && key) {
+    event.waitUntil(
+      fetch(`${url.replace(/\/$/, "")}/api/server-event`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Server-Key": key },
+        body: JSON.stringify({
+          host: req.nextUrl.hostname,
+          path: req.nextUrl.pathname,
+          user_agent: req.headers.get("user-agent") ?? "",
+          ip: req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "",
+          referrer: req.headers.get("referer") ?? "",
+        }),
+      }).catch(() => {})
+    );
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ["/((?!_next/|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|css|js|woff2?)$).*)"],
+};
+```
+
+Any other backend can do the same with a POST. `host`, `path` and `user_agent` are required, and `host` must be listed in `GNAT_SITES`:
+
+```bash
+curl https://your-gnat-domain.com/api/server-event \
+  -H "X-Server-Key: your-GNAT_SERVER_KEY" \
+  -d '{"host":"example.com","path":"/","user_agent":"GPTBot"}'
+```
+
+A reply of `"bot":true` means the hit was stored. Requests that don't look like bots are discarded, since the tracker already counts people.
+
+### What you see
+
+- **AI Visits Today** on the Overview tab counts requests from AI crawlers and assistants.
+- **Bots & AI** lists each bot, what it requested and where from. Pick bots under **+ Filter**; the Page and Country filters apply there too.
+- The site shown next to a bot (such as `claude.ai`) is worked out from its name. Crawlers don't send a referrer.
+- Some AI tools browse with an ordinary browser user agent. These count as normal visitors, or show under Suspected Visitors if they behave like scripts.
+
+Bot and AI logos load from the [lobe-icons](https://github.com/lobehub/lobe-icons) CDN.
 
 ## Configuration
 
