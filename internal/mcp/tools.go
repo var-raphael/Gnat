@@ -94,6 +94,8 @@ type trafficOverviewOutput struct {
 	Countries       []query.CountryPoint         `json:"countries" jsonschema:"visitor breakdown by country code"`
 	Devices         []query.DevicePoint          `json:"devices" jsonschema:"visitor breakdown by device type"`
 	Browsers        []query.BrowserPoint         `json:"browsers" jsonschema:"visitor breakdown by browser"`
+	OS              []query.OSPoint              `json:"os" jsonschema:"visitor breakdown by operating system"`
+	Outbound        []query.OutboundPoint        `json:"outbound_links" jsonschema:"most-clicked links leaving the site"`
 }
 
 func getTrafficOverview(db *gorm.DB) sdk.ToolHandlerFor[dateRangeInput, trafficOverviewOutput] {
@@ -140,7 +142,18 @@ func getTrafficOverview(db *gorm.DB) sdk.ToolHandlerFor[dateRangeInput, trafficO
 			return nil, trafficOverviewOutput{}, err
 		}
 
+		systems, err := query.GetOS(db, from, to)
+		if err != nil {
+			return nil, trafficOverviewOutput{}, err
+		}
+		outbound, err := query.GetOutbound(db, from, to)
+		if err != nil {
+			return nil, trafficOverviewOutput{}, err
+		}
+
 		return nil, trafficOverviewOutput{
+			OS:             systems,
+			Outbound:       outbound,
 			Summary:        summary,
 			PageviewsByDay: pageviews,
 			TopPages:       pages,
@@ -245,5 +258,86 @@ func getLiveVisitors(db *gorm.DB) sdk.ToolHandlerFor[liveVisitorsInput, liveVisi
 			return nil, liveVisitorsOutput{}, err
 		}
 		return nil, liveVisitorsOutput{Visitors: visitors}, nil
+	}
+}
+
+// ---- get_bot_traffic -------------------------------------------------------
+
+type botTrafficInput struct {
+	From    string   `json:"from,omitempty" jsonschema:"start date, YYYY-MM-DD, inclusive. Omit for the last 7 days."`
+	To      string   `json:"to,omitempty" jsonschema:"end date, YYYY-MM-DD, inclusive. Omit to default to today."`
+	Site    string   `json:"site,omitempty" jsonschema:"which tracked site to read, by domain (see list_sites). Omit for the default site."`
+	Bot     []string `json:"bot,omitempty" jsonschema:"only these bots, by exact name as listed in all_bots"`
+	Country []string `json:"country,omitempty" jsonschema:"only these two-letter country codes"`
+	Path    []string `json:"path,omitempty" jsonschema:"only these paths; end with * to match a prefix, e.g. /blog/*"`
+}
+
+func getBotTraffic(db *gorm.DB) sdk.ToolHandlerFor[botTrafficInput, query.BotStats] {
+	return func(ctx context.Context, req *sdk.CallToolRequest, in botTrafficInput) (*sdk.CallToolResult, query.BotStats, error) {
+		from, to, err := query.ParseDateRange(in.From, in.To)
+		if err != nil {
+			return nil, query.BotStats{}, err
+		}
+		db, err := scopeSite(db, in.Site)
+		if err != nil {
+			return nil, query.BotStats{}, err
+		}
+		// Cleaned as DetailFilters so bots and visitors bound input alike.
+		f := query.DetailFilters{Country: in.Country, Path: in.Path}.Cleaned()
+		stats, err := query.GetBotStats(db, from, to, query.BotFilters{
+			Bot:     in.Bot,
+			Country: f.Country,
+			Path:    f.Path,
+		})
+		if err != nil {
+			return nil, query.BotStats{}, err
+		}
+		return nil, stats, nil
+	}
+}
+
+// ---- get_filtered_stats ----------------------------------------------------
+
+type filteredStatsInput struct {
+	From          string   `json:"from,omitempty" jsonschema:"start date, YYYY-MM-DD, inclusive. Omit for the last 7 days."`
+	To            string   `json:"to,omitempty" jsonschema:"end date, YYYY-MM-DD, inclusive. Omit to default to today."`
+	Site          string   `json:"site,omitempty" jsonschema:"which tracked site to read, by domain (see list_sites). Omit for the default site."`
+	Path          []string `json:"path,omitempty" jsonschema:"pages; end with * to match a prefix, e.g. /blog/*"`
+	Country       []string `json:"country,omitempty" jsonschema:"two-letter country codes, e.g. NG"`
+	Referrer      []string `json:"referrer,omitempty" jsonschema:"referring hosts, e.g. chatgpt.com, or Direct"`
+	Device        []string `json:"device,omitempty" jsonschema:"desktop, mobile or tablet"`
+	Browser       []string `json:"browser,omitempty" jsonschema:"browser names, e.g. Chrome"`
+	OS            []string `json:"os,omitempty" jsonschema:"operating system names, e.g. Android"`
+	Event         []string `json:"event,omitempty" jsonschema:"only visitors who fired any of these custom events"`
+	IncludeVisits bool     `json:"include_visits,omitempty" jsonschema:"also return individual visits, up to 200"`
+}
+
+func getFilteredStats(db *gorm.DB) sdk.ToolHandlerFor[filteredStatsInput, query.Detail] {
+	return func(ctx context.Context, req *sdk.CallToolRequest, in filteredStatsInput) (*sdk.CallToolResult, query.Detail, error) {
+		from, to, err := query.ParseDateRange(in.From, in.To)
+		if err != nil {
+			return nil, query.Detail{}, err
+		}
+		db, err := scopeSite(db, in.Site)
+		if err != nil {
+			return nil, query.Detail{}, err
+		}
+		detail, err := query.GetDetail(db, from, to, query.DetailFilters{
+			Path:     in.Path,
+			Country:  in.Country,
+			Referrer: in.Referrer,
+			Device:   in.Device,
+			Browser:  in.Browser,
+			OS:       in.OS,
+			Event:    in.Event,
+		}.Cleaned())
+		if err != nil {
+			return nil, query.Detail{}, err
+		}
+		// Left out by default: they are long and rarely needed.
+		if !in.IncludeVisits {
+			detail.Visits = []query.DetailVisit{}
+		}
+		return nil, detail, nil
 	}
 }

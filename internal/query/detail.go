@@ -74,6 +74,20 @@ func containsString(vs []string, s string) bool {
 	return false
 }
 
+// Cleaned returns the filters trimmed, de-duplicated and bounded, for
+// callers that build them outside DetailHandler.
+func (f DetailFilters) Cleaned() DetailFilters {
+	return DetailFilters{
+		Path:     cleanValues(f.Path),
+		Country:  cleanValues(f.Country),
+		Referrer: cleanValues(f.Referrer),
+		Device:   cleanValues(f.Device),
+		Browser:  cleanValues(f.Browser),
+		OS:       cleanValues(f.OS),
+		Event:    cleanValues(f.Event),
+	}
+}
+
 // DetailBucket is one value of a dimension with its unique-visitor
 // count and share.
 type DetailBucket struct {

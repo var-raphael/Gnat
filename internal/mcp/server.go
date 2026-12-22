@@ -8,7 +8,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// NewServer builds an mcp.Server with all 7 gnat analytics tools bound
+// NewServer builds an mcp.Server with the gnat analytics tools bound
 // to db. Called once per incoming SSE connection (see Handler below) —
 // cheap to construct since it holds no state beyond the db reference,
 // which is itself just a pooled connection handle.
@@ -28,7 +28,7 @@ func NewServer(db *gorm.DB, defaultSlowMS int64) *sdk.Server {
 		Description: "Overall site traffic for a date range: today-vs-yesterday " +
 			"summary stats, daily pageviews, top pages, top referrers, traffic " +
 			"source breakdown (direct/google/social/email/referral), and visitor " +
-			"breakdowns by country, device, and browser. Use for general " +
+			"breakdowns by country, device, browser and OS, and outbound link clicks. Use for general " +
 			"'how's the site doing' questions.",
 	}, getTrafficOverview(db))
 
@@ -71,6 +71,21 @@ func NewServer(db *gorm.DB, defaultSlowMS int64) *sdk.Server {
 			"current page, country, device, browser, and how long they've been " +
 			"continuously active.",
 	}, getLiveVisitors(db))
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name: "get_bot_traffic",
+		Description: "Crawlers and AI assistants that requested pages in a date " +
+			"range: which bots, what they read, countries, recent hits, and " +
+			"visitors that behave like scripts. Can be filtered by bot, country " +
+			"and page. Use for questions about AI or bot traffic.",
+	}, getBotTraffic(db))
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name: "get_filtered_stats",
+		Description: "Visitor traffic narrowed by any mix of page, country, " +
+			"referrer, device, browser, OS and custom event. Use for questions " +
+			"such as 'how many visitors from Nigeria read the blog'.",
+	}, getFilteredStats(db))
 
 	return server
 }
