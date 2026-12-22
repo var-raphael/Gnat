@@ -351,7 +351,8 @@ code {
 .gnat-header {
 	position: sticky;
 	top: 0;
-	z-index: 30;
+	/* above hovered/focused cards (60), below the modal (100) */
+	z-index: 90;
 	border-bottom: 1px solid var(--border);
 	background: color-mix(in srgb, var(--bg) 82%, transparent);
 	-webkit-backdrop-filter: saturate(180%) blur(14px);
@@ -2548,10 +2549,6 @@ code {
 .mcp-token-panel .mcp-footnote {
 	margin-top: 10px;
 	color: var(--danger);
-}
-
-.about-panel {
-	max-width: 560px;
 }
 
 .about-mark {
