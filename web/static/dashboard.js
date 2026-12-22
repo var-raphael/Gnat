@@ -123,6 +123,7 @@ function gnatDashboard() {
 		healthLoading: false,
 		slowSeconds: null, // the viewer's own slow-load threshold; null means the server default
 		defaultSlowSeconds: null,
+		botBarDate: "", // day tapped in the bot chart; "" shows the latest
 		botFilter: [], // bot names picked in the filter sheet, narrows the Bots & AI tab
 		bots: null, // payload from /api/stats/bots, or null before the tab is first opened
 		botsLoading: false,
@@ -1999,13 +2000,34 @@ and top referrers for the last 7 days."`,
 		get botTimelineBars() {
 			const days = (this.bots && this.bots.timeline) || [];
 			const max = Math.max(1, ...days.map((d) => d.ai + d.other));
-			return days.map((d) => ({
+			// long ranges only label every few days, counting back from the latest
+			const every = days.length <= 10 ? 1 : Math.ceil(days.length / 5);
+			return days.map((d, i) => ({
 				date: d.date,
 				ai: d.ai,
 				other: d.other,
 				aiH: (d.ai / max) * 100,
 				otherH: (d.other / max) * 100,
+				label: this.botDay(d.date, { day: "numeric", month: "numeric" }),
+				showLabel: (days.length - 1 - i) % every === 0,
 			}));
+		},
+
+		// The day the line under the chart describes.
+		get botBarPicked() {
+			const bars = this.botTimelineBars;
+			return bars.find((b) => b.date === this.botBarDate) || bars[bars.length - 1] || { date: "", ai: 0, other: 0 };
+		},
+
+		botBarText(bar) {
+			if (!bar.date) return "";
+			return `${this.botDay(bar.date, { weekday: "short", day: "numeric", month: "short" })}: ${bar.ai} AI, ${bar.other} other`;
+		},
+
+		// timeline dates are YYYY-MM-DD in UTC
+		botDay(date, format) {
+			const d = new Date(`${date.slice(0, 10)}T00:00:00Z`);
+			return isNaN(d) ? date : d.toLocaleDateString("en-GB", { ...format, timeZone: "UTC" });
 		},
 
 		// ---- drill-down -------------------------------------------------

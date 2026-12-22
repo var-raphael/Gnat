@@ -888,14 +888,21 @@
 						</div>
 						<div class="bot-bars">
 							<template x-for="bar in botTimelineBars" :key="bar.date">
-								<div class="bot-bar-col" :title="bar.date + ': ' + bar.ai + ' AI, ' + bar.other + ' other'">
+								<div class="bot-bar-col" role="button" tabindex="0" :class="botBarPicked.date === bar.date && 'is-picked'" :aria-label="botBarText(bar)" @click="botBarDate = bar.date" @keydown.enter="botBarDate = bar.date">
 									<div class="bot-bar-stack">
+										<span class="bot-bar-total" x-show="botTimelineBars.length <= 10 && bar.ai + bar.other > 0" x-text="bar.ai + bar.other"></span>
 										<div class="bot-bar-seg is-other" :style="`height:${bar.otherH}%`"></div>
 										<div class="bot-bar-seg is-ai" :style="`height:${bar.aiH}%`"></div>
 									</div>
 								</div>
 							</template>
 						</div>
+						<div class="bot-axis">
+							<template x-for="bar in botTimelineBars" :key="bar.date">
+								<div class="bot-axis-col"><span x-show="bar.showLabel" x-text="bar.label"></span></div>
+							</template>
+						</div>
+						<p class="bot-readout" x-text="botBarText(botBarPicked)"></p>
 					</div>
 
 					<template x-if="bots.total_hits === 0">

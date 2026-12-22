@@ -2334,7 +2334,7 @@ code {
 	display: flex;
 	align-items: flex-end;
 	gap: 3px;
-	height: 120px;
+	height: 136px;
 	margin-top: 8px;
 }
 
@@ -2352,6 +2352,47 @@ code {
 	justify-content: flex-end;
 	width: 100%;
 	height: 100%;
+}
+
+.bot-bar-col {
+	cursor: pointer;
+}
+
+/* a faint baseline so days without hits still read as days */
+.bot-bars {
+	border-bottom: 1px solid var(--border);
+}
+
+.bot-bar-col.is-picked {
+	background: var(--accent-faint);
+}
+
+.bot-bar-total {
+	color: var(--fg-muted);
+	font-size: 11px;
+	text-align: center;
+}
+
+.bot-axis {
+	display: flex;
+	gap: 3px;
+	margin-top: 6px;
+}
+
+.bot-axis-col {
+	display: flex;
+	flex: 1;
+	justify-content: center;
+	min-width: 0;
+	color: var(--subtle);
+	font-size: 10.5px;
+	white-space: nowrap;
+}
+
+.bot-readout {
+	margin: 10px 0 0;
+	color: var(--fg-muted);
+	font-size: 12.5px;
 }
 
 .bot-bar-seg {
