@@ -886,6 +886,15 @@
 						<template x-for="(agent, aIdx) in bots.agents" :key="agent.name + agent.class + aIdx">
 							<div class="bot-agent-row">
 								<div class="bot-agent-main">
+									<span class="breakdown-row-icon">
+										<template x-if="botIcon(agent.name, agent.class).logo">
+											<span>
+												<img class="bot-logo" :src="botIcon(agent.name, agent.class).logo" alt="" loading="lazy" @error="$el.style.display='none'; $el.nextElementSibling.style.display='inline'" />
+												<i class="fa-solid fa-robot" style="display:none;"></i>
+											</span>
+										</template>
+										<template x-if="!botIcon(agent.name, agent.class).logo"><i :class="botIcon(agent.name, agent.class).icon" :style="`color:${botIcon(agent.name, agent.class).color}`"></i></template>
+									</span>
 									<span class="bot-agent-name" x-text="agent.name"></span>
 									<span class="bot-class-badge" :style="`--badge:${botClassColor(agent.class)}`" x-text="botClassLabel(agent.class)"></span>
 								</div>
@@ -905,6 +914,15 @@
 						<template x-for="row in bots.classes" :key="row.value">
 							<div class="breakdown-row">
 								<div class="breakdown-row-bar" :style="`width:${row.pct}%`"></div>
+								<span class="breakdown-row-icon">
+									<template x-if="botIcon('', row.value).logo">
+										<span>
+											<img class="bot-logo" :src="botIcon('', row.value).logo" alt="" loading="lazy" @error="$el.style.display='none'; $el.nextElementSibling.style.display='inline'" />
+											<i class="fa-solid fa-robot" style="display:none;"></i>
+										</span>
+									</template>
+									<template x-if="!botIcon('', row.value).logo"><i :class="botIcon('', row.value).icon" :style="`color:${botIcon('', row.value).color}`"></i></template>
+								</span>
 								<span class="breakdown-row-label" x-text="botClassLabel(row.value)"></span>
 								<span class="breakdown-row-count" x-text="row.count"></span>
 							</div>
@@ -927,6 +945,10 @@
 						<template x-for="row in bots.countries" :key="row.value">
 							<div class="breakdown-row">
 								<div class="breakdown-row-bar" :style="`width:${row.pct}%`"></div>
+								<span class="breakdown-row-icon flag-icon">
+									<img :src="countryFlagUrl(row.value)" :alt="row.value" class="flag-img" loading="lazy" @error="$el.style.display='none'; $el.nextElementSibling.style.display='inline'" />
+									<span class="flag-emoji-fallback" x-text="countryFlagEmoji(row.value)" style="display:none;"></span>
+								</span>
 								<span class="breakdown-row-label" x-text="detailFilterLabel('country', row.value)"></span>
 								<span class="breakdown-row-count" x-text="row.count"></span>
 							</div>
@@ -943,7 +965,12 @@
 						<template x-if="bots.suspected_countries.length > 0">
 							<div class="bot-country-chips">
 								<template x-for="row in bots.suspected_countries" :key="row.value">
-									<span class="bot-chip"><span x-text="detailFilterLabel('country', row.value)"></span> <strong x-text="row.count"></strong></span>
+									<span class="bot-chip">
+										<span class="breakdown-row-icon flag-icon">
+											<img :src="countryFlagUrl(row.value)" :alt="row.value" class="flag-img" loading="lazy" @error="$el.style.display='none'; $el.nextElementSibling.style.display='inline'" />
+											<span class="flag-emoji-fallback" x-text="countryFlagEmoji(row.value)" style="display:none;"></span>
+										</span>
+										<span x-text="detailFilterLabel('country', row.value)"></span> <strong x-text="row.count"></strong></span>
 								</template>
 							</div>
 						</template>
@@ -955,6 +982,12 @@
 								</div>
 								<div class="detail-visit-path" x-text="v.id + ' · ' + v.views + (v.views === 1 ? ' view' : ' views')"></div>
 								<div class="detail-visit-meta">
+									<template x-if="v.country">
+										<span class="breakdown-row-icon flag-icon">
+											<img :src="countryFlagUrl(v.country)" :alt="v.country" class="flag-img" loading="lazy" @error="$el.style.display='none'; $el.nextElementSibling.style.display='inline'" />
+											<span class="flag-emoji-fallback" x-text="countryFlagEmoji(v.country)" style="display:none;"></span>
+										</span>
+									</template>
 									<span x-text="detailFilterLabel('country', v.country) || 'Unknown'"></span>
 									<span>·</span>
 									<span x-text="v.device || 'unknown'"></span>
@@ -979,8 +1012,25 @@
 									<span class="detail-visit-time" x-text="hit.timestamp"></span>
 									<span class="bot-class-badge" :style="`--badge:${botClassColor(hit.class)}`" x-text="botClassLabel(hit.class)"></span>
 								</div>
-								<div class="detail-visit-path" x-text="hit.name + ' → ' + (hit.path || '/')"></div>
+								<div class="detail-visit-path bot-hit-path">
+									<span class="breakdown-row-icon">
+										<template x-if="botIcon(hit.name, hit.class).logo">
+											<span>
+												<img class="bot-logo" :src="botIcon(hit.name, hit.class).logo" alt="" loading="lazy" @error="$el.style.display='none'; $el.nextElementSibling.style.display='inline'" />
+												<i class="fa-solid fa-robot" style="display:none;"></i>
+											</span>
+										</template>
+										<template x-if="!botIcon(hit.name, hit.class).logo"><i :class="botIcon(hit.name, hit.class).icon" :style="`color:${botIcon(hit.name, hit.class).color}`"></i></template>
+									</span>
+									<span x-text="hit.name + ' → ' + (hit.path || '/')"></span>
+								</div>
 								<div class="detail-visit-meta">
+									<template x-if="hit.country">
+										<span class="breakdown-row-icon flag-icon">
+											<img :src="countryFlagUrl(hit.country)" :alt="hit.country" class="flag-img" loading="lazy" @error="$el.style.display='none'; $el.nextElementSibling.style.display='inline'" />
+											<span class="flag-emoji-fallback" x-text="countryFlagEmoji(hit.country)" style="display:none;"></span>
+										</span>
+									</template>
 									<span x-text="detailFilterLabel('country', hit.country) || 'Unknown'"></span>
 									<span>·</span>
 									<span x-text="hit.source === 'server' ? 'reported by server' : 'ran the tracker'"></span>

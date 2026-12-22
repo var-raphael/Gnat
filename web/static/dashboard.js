@@ -1886,6 +1886,50 @@ and top referrers for the last 7 days."`,
 			}
 		},
 
+		// Brand logo or icon for a bot. Font Awesome has no logos for most
+		// AI companies, so those come from the lobe-icons CDN.
+		botIcon(name, cls) {
+			const n = (name || "").toLowerCase();
+			const logos = [
+				[/gpt|openai|oai-/, "openai"],
+				[/claude|anthropic/, "claude"],
+				[/perplexity/, "perplexity"],
+				[/mistral/, "mistral"],
+				[/cohere/, "cohere"],
+				[/deepseek/, "deepseek"],
+			];
+			const logo = logos.find(([re]) => re.test(n));
+			if (logo) return { logo: `https://unpkg.com/@lobehub/icons-static-svg@latest/icons/${logo[1]}.svg`, icon: "", color: "" };
+
+			const brands = [
+				[/google|gemini/, "fa-google", "#4285f4"],
+				[/meta|facebook/, "fa-meta", "#1877f2"],
+				[/apple/, "fa-apple", "var(--fg)"],
+				[/amazon/, "fa-amazon", "#ff9900"],
+				[/bing|microsoft/, "fa-microsoft", "#00a4ef"],
+				[/bytespider|bytedance|tiktok/, "fa-tiktok", "#25f4ee"],
+				[/twitter/, "fa-x-twitter", "var(--fg)"],
+				[/linkedin/, "fa-linkedin", "#0a66c2"],
+				[/slack/, "fa-slack", "#e01e5a"],
+				[/discord/, "fa-discord", "#5865f2"],
+				[/telegram/, "fa-telegram", "#26a5e4"],
+				[/whatsapp/, "fa-whatsapp", "#25d366"],
+				[/github/, "fa-github", "#8b9296"],
+			];
+			const brand = brands.find(([re]) => re.test(n));
+			if (brand) return { logo: "", icon: `fa-brands ${brand[1]}`, color: brand[2] };
+
+			const byClass = {
+				ai: "fa-robot",
+				"ai-user": "fa-wand-magic-sparkles",
+				search: "fa-magnifying-glass",
+				social: "fa-share-nodes",
+				scanner: "fa-shield-halved",
+				monitor: "fa-heart-pulse",
+			};
+			return { logo: "", icon: `fa-solid ${byClass[cls] || "fa-spider"}`, color: this.botClassColor(cls) };
+		},
+
 		botClassLabel(cls) {
 			return (
 				{

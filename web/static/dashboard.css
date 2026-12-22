@@ -2409,6 +2409,25 @@ code {
 	white-space: nowrap;
 }
 
+/* the CDN logos are black: flip them on the dark theme */
+.bot-logo {
+	display: block;
+	width: 15px;
+	height: 15px;
+	filter: invert(1);
+}
+
+[data-theme="light"] .bot-logo {
+	filter: none;
+}
+
+.bot-hit-path,
+.bot-chip {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
 .bot-country-chips {
 	display: flex;
 	flex-wrap: wrap;
