@@ -311,6 +311,20 @@
 
 	window.addEventListener("popstate", handleRouteChange, { passive: true });
 
+	function trackOutboundClick(event) {
+		if (event.type === "auxclick" && event.button !== 1) return;
+		var link = event.target && event.target.closest ? event.target.closest("a[href]") : null;
+		if (!link || (link.protocol !== "http:" && link.protocol !== "https:")) return;
+		if (link.host === location.host) return;
+		send("outbound_click", {
+			path: currentPath,
+			url: link.protocol + "//" + link.host + link.pathname
+		}, true);
+	}
+
+	document.addEventListener("click", trackOutboundClick, true);
+	document.addEventListener("auxclick", trackOutboundClick, true);
+
 	// --- public API ---
 
 	window.gnat = {

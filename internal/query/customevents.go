@@ -35,7 +35,7 @@ type CustomEventPoint struct {
 // pageview, the leave signal, the live-visitor heartbeat, the page load
 // time and the 404 report. They have their own cards and panels and are
 // never custom events, so every "custom events" query leaves them out.
-var trackerEvents = []string{"pageview", "pageview_end", "heartbeat", "page_load", "page_not_found"}
+var trackerEvents = []string{"pageview", "pageview_end", "heartbeat", "page_load", "page_not_found", "outbound_click"}
 
 // CustomEventsHandler returns GET /api/stats/custom-events?from=...&to=...
 // Excludes the tracker's own events (see trackerEvents). Property

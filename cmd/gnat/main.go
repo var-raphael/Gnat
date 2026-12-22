@@ -119,6 +119,8 @@ func main() {
 	mux.HandleFunc("/api/stats/os", dashAuth.RequireSession(query.OSHandler(db)))
 	mux.HandleFunc("/api/stats/pages", dashAuth.RequireSession(query.TopPagesHandler(db)))
 	mux.HandleFunc("/api/stats/traffic-sources", dashAuth.RequireSession(query.TrafficSourcesHandler(db)))
+	mux.HandleFunc("/api/stats/not-found-paths", dashAuth.RequireSession(query.NotFoundPathsHandler(db)))
+	mux.HandleFunc("/api/stats/outbound", dashAuth.RequireSession(query.OutboundHandler(db)))
 	mux.HandleFunc("/api/stats/custom-events", dashAuth.RequireSession(query.CustomEventsHandler(db)))
 
 	// A page is flagged as slow past this many milliseconds; the
@@ -129,6 +131,32 @@ func main() {
 	mux.HandleFunc("/api/stats/live", dashAuth.RequireSession(query.LiveVisitorsHandler(db)))
 	mux.HandleFunc("/api/export", dashAuth.RequireSession(query.ExportHandler(db)))
 	mux.HandleFunc("/api/event-names", dashAuth.RequireSession(query.EventNamesHandler(db)))
+	mux.HandleFunc("/api/shares", dashAuth.RequireSession(query.ShareAdminHandler(db)))
+	mux.HandleFunc("GET /api/share/{token}/{endpoint...}", query.SharedHandler(db, map[string]http.HandlerFunc{
+		"stats/pageviews": query.PageviewsHandler(db),
+		"stats/referrers": query.ReferrersHandler(db),
+		"stats/funnels": query.FunnelResultsHandler(db),
+		"stats/retention": query.RetentionHandler(db),
+		"stats/countries": query.CountriesHandler(db),
+		"stats/country-detail": query.CountryDetailHandler(db),
+		"stats/detail": query.DetailHandler(db),
+		"stats/devices": query.DevicesHandler(db),
+		"stats/browsers": query.BrowsersHandler(db),
+		"stats/os": query.OSHandler(db),
+		"stats/pages": query.TopPagesHandler(db),
+		"stats/traffic-sources": query.TrafficSourcesHandler(db),
+		"stats/custom-events": query.CustomEventsHandler(db),
+		"stats/summary": query.StatsSummaryHandler(db),
+		"stats/live": query.LiveVisitorsHandler(db),
+		"stats/not-found-paths": query.NotFoundPathsHandler(db),
+		"stats/outbound": query.OutboundHandler(db),
+		"stats/health": query.HealthHandler(db, defaultSlowMS),
+	}))
+	mux.HandleFunc("GET /share/{token}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		serveEmbedded(w, r, "templates/dashboard.html")
+	})
 	mux.HandleFunc("/api/funnels", dashAuth.RequireSession(query.FunnelDefsHandler(db)))
 	mux.HandleFunc("/api/funnels/{id}", dashAuth.RequireSession(query.FunnelDefHandler(db)))
 

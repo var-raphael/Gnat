@@ -18,8 +18,15 @@ function freshCanvas(oldCanvas) {
 	return replacement;
 }
 
+const SHARE_TOKEN = (location.pathname.match(/^\/share\/([A-Za-z0-9_-]+)$/) || [])[1] || "";
+
 function gnatDashboard() {
 	return {
+		shared: !!SHARE_TOKEN,
+		shareActive: false,
+		shareUrl: "",
+		shareCopied: false,
+		shareError: "",
 		theme: "dark",
 		sites: [], // every tracked site, from /api/sites; the first one is the server's default
 		site: "", // domain whose numbers are on screen ("" until /api/sites answers)
@@ -54,6 +61,7 @@ function gnatDashboard() {
 
 		// breakdown widgets
 		topPages: [],
+		notFoundPaths: {},
 		topReferrers: [],
 		countries: [],
 		countryInfo: {}, // code -> {name, tier}, loaded from /country-tiers.json
@@ -61,6 +69,7 @@ function gnatDashboard() {
 		browsers: [],
 		os: [],
 		customEvents: [],
+		outbound: [],
 
 		// live visitors
 		liveVisitors: [],
@@ -141,8 +150,14 @@ function gnatDashboard() {
 			const slow = parseFloat(localStorage.getItem("_gnat_slow_s"));
 			if (isFinite(slow) && slow >= 0.5 && slow <= 120) this.slowSeconds = slow;
 
-			const session = await this.fetchJSON("/api/dashboard/session");
-			this.authenticated = !!(session && session.authenticated);
+			if (this.shared) {
+				const rows = await this.fetchJSON("/api/sites");
+				this.authenticated = !!(rows && rows.length);
+				if (!this.authenticated) this.loginError = "This share link is no longer valid.";
+			} else {
+				const session = await this.fetchJSON("/api/dashboard/session");
+				this.authenticated = !!(session && session.authenticated);
+			}
 
 			if (this.authenticated) {
 				this.restoreFiltersFromURL();
@@ -254,12 +269,14 @@ function gnatDashboard() {
 			this.visitorsOverTime = { points: [] };
 			this.trafficSources = [];
 			this.topPages = [];
+			this.notFoundPaths = {};
 			this.topReferrers = [];
 			this.countries = [];
 			this.devices = [];
 			this.browsers = [];
 			this.os = [];
 			this.customEvents = [];
+			this.outbound = [];
 			this.liveVisitors = [];
 			this.expandedLiveGroups = [];
 			this.funnels = [];
@@ -290,6 +307,10 @@ function gnatDashboard() {
 		// dashboard's own endpoints (login, MCP token, update status) and
 		// the site list itself are not.
 		withSite(path) {
+			if (SHARE_TOKEN && path.startsWith("/api/")) {
+				if (!path.startsWith("/api/stats/") && path !== "/api/sites") return null;
+				return `/api/share/${SHARE_TOKEN}/${path.slice(5)}`;
+			}
 			if (!this.site || !path.startsWith("/api/")) return path;
 			if (path.startsWith("/api/dashboard/") || path.startsWith("/api/sites")) return path;
 			return path + (path.includes("?") ? "&" : "?") + "site=" + encodeURIComponent(this.site);
@@ -347,7 +368,9 @@ function gnatDashboard() {
 
 		async fetchJSON(path) {
 			try {
-				const res = await fetch(this.withSite(path));
+				const url = this.withSite(path);
+				if (!url) return null;
+				const res = await fetch(url);
 				if (!res.ok) return null;
 				return await res.json();
 			} catch (e) {
@@ -379,6 +402,9 @@ function gnatDashboard() {
 			if (this.activeTab === "health") this.loadHealth(true);
 			if (this.hasFilters) this.loadDetail();
 			this.loadUpdateStatus();
+			this.fetchJSON(`/api/stats/not-found-paths?${this.dateRangeParams()}`).then((paths) => {
+				if (paths) this.notFoundPaths = Object.fromEntries(paths.map((p) => [p, true]));
+			});
 
 			this.fetchJSON(`/api/stats/funnels?${this.dateRangeParams()}`).then((rows) => {
 				this.loadFunnels(rows);
@@ -388,6 +414,9 @@ function gnatDashboard() {
 			});
 			this.fetchJSON(`/api/stats/summary`).then((stats) => {
 				this.loadStats(stats);
+			});
+			this.fetchJSON(`/api/stats/outbound?${this.dateRangeParams()}`).then((rows) => {
+				if (rows) this.outbound = this.toBreakdownRows(rows, "url", "count");
 			});
 			this.fetchJSON(`/api/stats/custom-events?${this.dateRangeParams()}`).then((rows) => {
 				this.loadCustomEvents(rows);
@@ -691,6 +720,10 @@ function gnatDashboard() {
 			});
 		},
 
+		is404(path) {
+			return Object.prototype.hasOwnProperty.call(this.notFoundPaths, path);
+		},
+
 		loadTopPages(pages) {
 			if (!pages) return;
 			this.topPages = this.toBreakdownRows(pages, "path", "count");
@@ -851,6 +884,11 @@ function gnatDashboard() {
 
 		setTab(tab) {
 			this.activeTab = tab;
+			if (tab === "export") {
+				this.shareUrl = "";
+				this.shareError = "";
+				this.shareRequest("GET");
+			}
 			// Chart.js canvases render to 0-size if drawn while their tab
 			// is display:none, so (re)render on the frame after the tab
 			// becomes visible rather than at load time.
@@ -1417,6 +1455,29 @@ function gnatDashboard() {
 		// version can do the same client-side once it has range-scoped
 		// data, since every section is already loaded for on-screen
 		// display anyway.
+		async shareRequest(method) {
+			this.shareError = "";
+			try {
+				const res = await fetch(this.withSite("/api/shares"), { method });
+				if (!res.ok) throw new Error();
+				const data = await res.json();
+				this.shareActive = data.active;
+				this.shareCopied = false;
+				this.shareUrl = data.token ? `${location.origin}/share/${data.token}` : "";
+			} catch {
+				this.shareError = "Couldn't update the share link. Try again.";
+			}
+		},
+
+		async copyShareUrl() {
+			try {
+				await navigator.clipboard.writeText(this.shareUrl);
+				this.shareCopied = true;
+			} catch {
+				this.shareError = "Copy failed. Select the link and copy it.";
+			}
+		},
+
 		downloadExport() {
 			if (!this.stats && this.countries.length === 0 && this.topPages.length === 0) return;
 

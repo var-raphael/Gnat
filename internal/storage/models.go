@@ -114,7 +114,14 @@ type McpToken struct {
 	CreatedAt time.Time
 }
 
+type ShareLink struct {
+	ID        uint   `gorm:"primaryKey"`
+	SiteID    uint   `gorm:"uniqueIndex;not null"`
+	TokenHash string `gorm:"uniqueIndex;not null;size:64"`
+	CreatedAt time.Time
+}
+
 // AutoMigrate runs GORM's schema migration for all models.
 func AutoMigrate(db *gorm.DB) error {
-	return db.AutoMigrate(&Site{}, &Event{}, &BotHit{}, &PathSummary{}, &Funnel{}, &McpToken{})
+	return db.AutoMigrate(&Site{}, &Event{}, &BotHit{}, &PathSummary{}, &Funnel{}, &McpToken{}, &ShareLink{})
 }

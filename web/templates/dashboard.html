@@ -124,7 +124,7 @@
 				</svg>
 			</button>
 
-			<button class="theme-toggle theme-toggle-logout" @click="logout()" aria-label="Log out" data-tooltip="Log out">
+			<button class="theme-toggle theme-toggle-logout" x-show="!shared" @click="logout()" aria-label="Log out" data-tooltip="Log out">
 				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 					<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
 					<polyline points="16 17 21 12 16 7"/>
@@ -139,10 +139,10 @@
 			<button class="gnat-tab" :class="activeTab === 'funnels' && 'is-active'" @click="setTab('funnels')">Funnels</button>
 			<button class="gnat-tab" :class="activeTab === 'retention' && 'is-active'" @click="setTab('retention')">Retention</button>
 			<button class="gnat-tab" :class="activeTab === 'health' && 'is-active'" @click="setTab('health')">Health</button>
-			<button class="gnat-tab" :class="activeTab === 'bots' && 'is-active'" @click="setTab('bots')">Bots &amp; AI</button>
-			<button class="gnat-tab" :class="activeTab === 'export' && 'is-active'" @click="setTab('export')">Export</button>
-			<button class="gnat-tab" :class="activeTab === 'mcp' && 'is-active'" @click="setTab('mcp')">MCP</button>
-			<button class="gnat-tab" :class="activeTab === 'about' && 'is-active'" @click="setTab('about')">About</button>
+			<button class="gnat-tab" :class="activeTab === 'bots' && 'is-active'" x-show="!shared" @click="setTab('bots')">Bots &amp; AI</button>
+			<button class="gnat-tab" :class="activeTab === 'export' && 'is-active'" x-show="!shared" @click="setTab('export')">Export</button>
+			<button class="gnat-tab" :class="activeTab === 'mcp' && 'is-active'" x-show="!shared" @click="setTab('mcp')">MCP</button>
+			<button class="gnat-tab" :class="activeTab === 'about' && 'is-active'" x-show="!shared" @click="setTab('about')">About</button>
 		</nav>
 	</header>
 
@@ -175,6 +175,7 @@
 						<button class="filter-chip-main" @click="editFilter(chip.dim)" :aria-label="'Edit ' + detailDimLabel(chip.dim) + ' filter'">
 							<span class="filter-chip-dim" x-text="detailDimLabel(chip.dim)"></span>
 							<span class="filter-chip-value" x-text="chip.label"></span>
+							<span class="badge-404" x-show="chip.dim === 'path' && (detailFilters.path || []).some((p) => is404(p))">404</span>
 						</button>
 						<button class="filter-chip-x" @click="removeDetailFilter(chip.dim)" :aria-label="'Remove ' + detailDimLabel(chip.dim) + ' filter'">×</button>
 					</span>
@@ -268,6 +269,7 @@
 								<div class="breakdown-row breakdown-row-clickable" @click="addFilter('path', page.path)">
 									<div class="breakdown-row-bar" :style="`width: ${page.pct}%`"></div>
 									<span class="breakdown-row-label" x-text="page.path"></span>
+									<span class="badge-404" x-show="is404(page.path)">404</span>
 									<span class="detail-row-meta" x-text="formatAvgDuration(page.avg_seconds)"></span>
 									<span class="breakdown-row-count" x-text="page.views + ' views'"></span>
 								</div>
@@ -298,6 +300,7 @@
 										<span class="detail-visit-duration" x-text="formatShortDuration(visit.timespent_seconds)"></span>
 									</div>
 									<div class="detail-visit-path" x-text="visit.path"></div>
+									<span class="badge-404" x-show="is404(visit.path)">404</span>
 									<div class="detail-visit-meta">
 										<span x-text="detailFilterLabel('country', visit.country) || 'Unknown'"></span>
 										<span>·</span>
@@ -417,6 +420,7 @@
 					<div class="live-page-group-head" @click="toggleLiveGroup(group.page)">
 						<i class="fa-solid fa-chevron-right live-group-chevron" :class="expandedLiveGroups.includes(group.page) && 'is-open'"></i>
 						<span class="live-visitor-page" x-text="group.page"></span>
+						<span class="badge-404" x-show="is404(group.page)">404</span>
 						<span class="live-page-group-count" x-text="group.visitors.length + (group.visitors.length === 1 ? ' visitor' : ' visitors')"></span>
 					</div>
 					<template x-if="expandedLiveGroups.includes(group.page)">
@@ -489,6 +493,7 @@
 					<div class="breakdown-row breakdown-row-clickable" @click="addFilter('path', row.label)">
 						<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
 						<span class="breakdown-row-label" x-text="row.label"></span>
+						<span class="badge-404" x-show="is404(row.label)">404</span>
 						<span class="breakdown-row-count" x-text="row.count"></span>
 					</div>
 				</template>
@@ -593,6 +598,22 @@
 				</template>
 			</div>
 
+			<div class="gnat-section gnat-panel">
+				<div class="gnat-section-head">
+					<h2 class="gnat-section-title">Outbound Clicks</h2>
+				</div>
+				<template x-if="outbound.length === 0">
+					<p class="gnat-empty">No data yet</p>
+				</template>
+				<template x-for="row in outbound.slice(0, 10)" :key="row.url">
+					<a class="breakdown-row breakdown-row-clickable outbound-row" :href="row.url" :title="row.url" target="_blank" rel="noopener noreferrer">
+						<div class="breakdown-row-bar" :style="`width: ${row.pct}%`"></div>
+						<span class="breakdown-row-label" x-text="row.url.replace(/^https?:\/\//, '')"></span>
+						<span class="breakdown-row-count" x-text="row.count"></span>
+					</a>
+				</template>
+			</div>
+
 			<!-- custom events -->
 			<div class="gnat-section gnat-panel" tabindex="0" data-tooltip="Custom events your site has sent, such as button clicks or form submissions, ranked by how often each one fired. Click an event to see its property breakdown.">
 				<div class="gnat-section-head">
@@ -622,7 +643,7 @@
 		<div x-show="activeTab === 'funnels'">
 
 			<div style="display:flex; justify-content:flex-end; margin-bottom:12px;">
-				<button class="view-all-btn" @click="openFunnelManager()">Manage Funnels</button>
+				<button class="view-all-btn" x-show="!shared" @click="openFunnelManager()">Manage Funnels</button>
 			</div>
 
 			<template x-if="funnels.length === 0">
@@ -1008,6 +1029,21 @@
 				</button>
 			</div>
 
+
+			<div class="gnat-section gnat-panel">
+				<div class="gnat-section-head">
+					<h2 class="gnat-section-title">Public share link</h2>
+				</div>
+				<p class="export-copy">Anyone with the link can view this site's stats, including recent visits and custom event properties. Read only.</p>
+				<p class="export-copy" x-show="shareActive && !shareUrl">A link is active. It can't be shown again; create a new one to replace it.</p>
+				<div class="mcp-code-block" x-show="shareUrl">
+					<button class="mcp-copy-btn" @click="copyShareUrl()" x-text="shareCopied ? 'Copied' : 'Copy'"></button>
+					<pre><code x-text="shareUrl"></code></pre>
+				</div>
+				<button class="export-download-btn" @click="shareRequest('POST')" x-text="shareActive ? 'Replace link' : 'Create link'"></button>
+				<button class="pill" x-show="shareActive" @click="shareRequest('DELETE')">Turn off</button>
+				<p class="export-format-note" x-show="shareError" x-text="shareError"></p>
+			</div>
 		</div>
 		<!-- ============================ END EXPORT ============================= -->
 
@@ -1234,6 +1270,7 @@ and top referrers for the last 7 days."</code></pre>
 							<span class="breakdown-row-icon"><i class="fa-solid fa-diamond"></i></span>
 						</template>
 						<span class="breakdown-row-label" x-text="row.name || row.label || row.type || row.path"></span>
+						<span class="badge-404" x-show="modalKind === 'pages' && is404(row.label)">404</span>
 						<template x-if="modalKind === 'countries'">
 							<span class="tier-badge" :data-tier="row.tier" x-text="'TIER ' + row.tier"></span>
 						</template>
@@ -1275,6 +1312,7 @@ and top referrers for the last 7 days."</code></pre>
 								<div class="live-page-group-head" @click="toggleLiveGroup(group.page)">
 									<i class="fa-solid fa-chevron-right live-group-chevron" :class="expandedLiveGroups.includes(group.page) && 'is-open'"></i>
 									<span class="live-visitor-page" x-text="group.page"></span>
+									<span class="badge-404" x-show="is404(group.page)">404</span>
 									<span class="live-page-group-count" x-text="group.visitors.length + (group.visitors.length === 1 ? ' visitor' : ' visitors')"></span>
 								</div>
 								<template x-if="expandedLiveGroups.includes(group.page)">
@@ -1310,6 +1348,7 @@ and top referrers for the last 7 days."</code></pre>
 						<template x-for="v in liveVisitors" :key="v.id">
 							<div class="live-visitor-row live-visitor-row-flat">
 								<span class="live-visitor-page" x-text="v.page"></span>
+								<span class="badge-404" x-show="is404(v.page)">404</span>
 								<span class="live-visitor-meta">
 									<span class="breakdown-row-icon flag-icon">
 										<img :src="countryFlagUrl(v.country_code)" :alt="v.country_name" class="flag-img" loading="lazy" @error="$el.style.display='none'; $el.nextElementSibling.style.display='inline'" />
@@ -1435,6 +1474,7 @@ and top referrers for the last 7 days."</code></pre>
 									<img :src="countryFlagUrl(row.value)" alt="" class="flag-img" loading="lazy" @error="$el.style.display='none'" />
 								</template>
 								<span class="filter-option-label" x-text="row.label"></span>
+								<span class="badge-404" x-show="filterDraftDim === 'path' && is404(row.value)">404</span>
 								<span class="filter-option-count" x-show="row.count !== null && row.count !== undefined" x-text="row.count"></span>
 							</label>
 						</template>
