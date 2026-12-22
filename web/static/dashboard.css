@@ -2413,15 +2413,19 @@ code {
 	white-space: nowrap;
 }
 
-/* the CDN logos are black: flip them on the dark theme */
+/* brand-colored logos show as they are; OpenAI's is black, so it is
+   flipped on the dark theme */
 .bot-logo {
 	display: block;
 	width: 15px;
 	height: 15px;
+}
+
+.bot-logo[src$="/openai.svg"] {
 	filter: invert(1);
 }
 
-[data-theme="light"] .bot-logo {
+[data-theme="light"] .bot-logo[src$="/openai.svg"] {
 	filter: none;
 }
 

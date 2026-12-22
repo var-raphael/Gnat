@@ -1909,11 +1909,11 @@ and top referrers for the last 7 days."`,
 			const n = (name || "").toLowerCase();
 			const logos = [
 				[/gpt|openai|oai-/, "openai"],
-				[/claude|anthropic/, "claude"],
-				[/perplexity/, "perplexity"],
-				[/mistral/, "mistral"],
-				[/cohere/, "cohere"],
-				[/deepseek/, "deepseek"],
+				[/claude|anthropic/, "claude-color"],
+				[/perplexity/, "perplexity-color"],
+				[/mistral/, "mistral-color"],
+				[/cohere/, "cohere-color"],
+				[/deepseek/, "deepseek-color"],
 			];
 			const logo = logos.find(([re]) => re.test(n));
 			if (logo) return { logo: `https://unpkg.com/@lobehub/icons-static-svg@latest/icons/${logo[1]}.svg`, icon: "", color: "" };
