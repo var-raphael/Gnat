@@ -931,7 +931,7 @@
 									<span x-text="agent.paths + (agent.paths === 1 ? ' page' : ' pages')"></span>
 									<span>·</span>
 									<span x-text="'last ' + agent.last_seen"></span>
-									<span x-show="botSite(agent.name)" x-text="'· ' + botSite(agent.name)"></span>
+									<span x-show="botSite(agent.name, agent.class)" x-text="'· ' + botSite(agent.name, agent.class)"></span>
 								</div>
 								<span class="bot-agent-hits" x-text="agent.hits"></span>
 							</div>
@@ -1064,7 +1064,7 @@
 									<span x-text="detailFilterLabel('country', hit.country) || 'Unknown'"></span>
 									<span>·</span>
 									<span x-text="hit.source === 'server' ? 'reported by server' : 'ran the tracker'"></span>
-									<span x-show="botSite(hit.name)" x-text="'· ' + botSite(hit.name)"></span>
+									<span x-show="botSite(hit.name, hit.class)" x-text="'· ' + botSite(hit.name, hit.class)"></span>
 									<template x-if="hit.data_center"><span>· datacenter IP</span></template>
 								</div>
 							</div>

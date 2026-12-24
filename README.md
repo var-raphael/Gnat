@@ -211,6 +211,10 @@ curl https://your-gnat-domain.com/api/server-event \
 
 A reply of `"bot":true` means the hit was stored. Requests that don't look like bots are discarded, since the tracker already counts people.
 
+### Impostor check
+
+Anyone can send `GPTBot` as a user agent. Gnat downloads the IP ranges published by OpenAI, Anthropic, Perplexity and Mistral once a day, and marks a hit **Impostor** when its address isn't on the list. Impostors are left out of AI counts. Bots without a published list, and hits with no IP, are taken at their word.
+
 ### What you see
 
 - **AI Visits Today** on the Overview tab counts requests from AI crawlers and assistants.

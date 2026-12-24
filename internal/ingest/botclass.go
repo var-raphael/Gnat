@@ -9,6 +9,7 @@ import (
 	"github.com/dracory/botdetect"
 	"gorm.io/gorm"
 
+	"github.com/var-raphael/gnat/internal/botverify"
 	"github.com/var-raphael/gnat/internal/geo"
 	"github.com/var-raphael/gnat/internal/storage"
 )
@@ -34,6 +35,16 @@ func classifyUA(ua string) botVerdict {
 	}
 	if v.Class == "" {
 		v.Class = "other"
+	}
+	return v
+}
+
+// checkImpostor reclassifies a hit that uses a bot's name from an
+// address its operator doesn't publish. "spoofed" is outside the AI
+// classes, so AI counts leave it out.
+func checkImpostor(v botVerdict, ua, ip string) botVerdict {
+	if botverify.Default.Impostor(ua, ip) {
+		v.Class = "spoofed"
 	}
 	return v
 }
@@ -73,6 +84,7 @@ type botHitInput struct {
 // recordBotHit stores one bot request. The raw IP is hashed (same salted
 // daily hash as events) and only used in memory for the country lookup.
 func recordBotHit(db *gorm.DB, geoClient *geo.Client, in botHitInput) {
+	in.Verdict = checkImpostor(in.Verdict, in.UserAgent, in.IP)
 	hit := storage.BotHit{
 		SiteID:      in.SiteID,
 		Source:      in.Source,

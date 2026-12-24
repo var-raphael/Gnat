@@ -1907,6 +1907,8 @@ and top referrers for the last 7 days."`,
 		// Brand logo or icon for a bot. Font Awesome has no logos for most
 		// AI companies, so those come from the lobe-icons CDN.
 		botIcon(name, cls) {
+			// a faked name doesn't get the real company's logo
+			if (cls === "spoofed") return { logo: "", icon: "fa-solid fa-triangle-exclamation", color: "#f87171" };
 			const n = (name || "").toLowerCase();
 			const logos = [
 				[/gpt|openai|oai-/, "openai"],
@@ -1950,7 +1952,8 @@ and top referrers for the last 7 days."`,
 
 		// The site behind a bot. Crawlers send no referrer, so this comes
 		// from the bot's name.
-		botSite(name) {
+		botSite(name, cls) {
+			if (cls === "spoofed") return "";
 			const n = (name || "").toLowerCase();
 			const sites = [
 				[/gpt|openai|oai-/, "chatgpt.com"],
@@ -1984,6 +1987,7 @@ and top referrers for the last 7 days."`,
 					scanner: "Scanner",
 					monitor: "Uptime monitor",
 					other: "Other bot",
+					spoofed: "Impostor",
 				}[cls] ||
 				(cls ? cls.charAt(0).toUpperCase() + cls.slice(1) : "Unknown")
 			);
@@ -1992,7 +1996,7 @@ and top referrers for the last 7 days."`,
 		botClassColor(cls) {
 			if (cls === "ai" || cls === "ai-user") return "#a78bfa";
 			if (cls === "search") return "#2dd4bf";
-			if (cls === "scraper" || cls === "scanner") return "#f87171";
+			if (cls === "scraper" || cls === "scanner" || cls === "spoofed") return "#f87171";
 			if (cls === "social") return "#60a5fa";
 			return "#9ca3af";
 		},

@@ -11,6 +11,7 @@ import (
 	"github.com/joho/godotenv"
 
 	"github.com/var-raphael/gnat/internal/auth"
+	"github.com/var-raphael/gnat/internal/botverify"
 	"github.com/var-raphael/gnat/internal/config"
 	"github.com/var-raphael/gnat/internal/geo"
 	"github.com/var-raphael/gnat/internal/ingest"
@@ -68,6 +69,8 @@ func main() {
 		Policy:  policy,
 	})
 	updater.Start(context.Background())
+
+	botverify.Default.Start(context.Background())
 
 	geoClient := geo.NewClient()
 

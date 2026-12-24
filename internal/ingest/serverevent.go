@@ -99,6 +99,7 @@ func ServerEventHandler(db *gorm.DB, serverKey string, geoClient *geo.Client) ht
 			ts = *p.Timestamp
 		}
 		ip := validIP(p.IP)
+		verdict = checkImpostor(verdict, p.UserAgent, ip)
 
 		recordBotHit(db, geoClient, botHitInput{
 			SiteID:    site.ID,
