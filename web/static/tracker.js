@@ -15,15 +15,14 @@
 		return;
 	}
 
-	var INACTIVITY_THRESHOLD = 30000; // 30s idle = no longer "active"
-	// Max ms credited for any single gap between activity events — see
-	// updateActiveTime's doc comment for why this exists.
-	var ACTIVITY_GAP_CAP = 2000;
+	// How long after the last interaction the visitor still counts as
+	// reading. Long enough to read a screenful without touching it.
+	var IDLE_AFTER = 60000;
 	var currentPath = location.pathname;
 	var activeTime = 0;
 	var lastActivityTime = Date.now();
-	var isActive = true;
-	var inactivityTimer = null;
+	var countedUntil = Date.now(); // activeTime is complete up to here
+	var visible = document.visibilityState === "visible";
 	var pageLeft = false;
 	var previousUrl = null; // the in-app page we navigated from, for 404 reports
 	var notFoundPath = null; // path already reported as a 404, so it's sent once
@@ -93,49 +92,27 @@
 	}
 
 	// --- active time tracking ---
-	// Tracks real engaged time (mouse move, scroll, click, keypress, touch),
-	// not just "tab was open." A background tab does not accumulate time.
+	// Time on a page is the time it was visible and the visitor wasn't
+	// idle. Reading counts: opening the page, and every touch, scroll,
+	// click or keypress, keeps the clock running for IDLE_AFTER. A hidden
+	// tab never accumulates time.
 	//
-	// Activity is event-driven, not polled — there's no timer firing every
-	// second to check "are they still here." That means the gap between
-	// two activity events (e.g. one mousemove, then silence while reading,
-	// then the next mousemove) is unknown: the person could have been
-	// reading the whole time, or could have wandered off and only nudged
-	// the mouse right at the end. Crediting the *entire* gap as active
-	// time (as long as it's under INACTIVITY_THRESHOLD) overcounts real
-	// engagement — a 12s silent gap followed by one mousemove would add a
-	// full 12s, even though we have no evidence they were engaged for
-	// more than that one instant. ACTIVITY_GAP_CAP bounds how much of any
-	// single gap can be credited, so idle gaps under the inactivity
-	// threshold no longer inflate the total.
+	// Nothing is polled. The time since countedUntil is added whenever
+	// something happens.
 	function updateActiveTime() {
-		if (isActive && document.visibilityState === "visible") {
-			var now = Date.now();
-			var delta = now - lastActivityTime;
-			if (delta > 0) {
-				activeTime += Math.min(delta, ACTIVITY_GAP_CAP);
+		var now = Date.now();
+		if (visible) {
+			var end = Math.min(now, lastActivityTime + IDLE_AFTER);
+			if (end > countedUntil) {
+				activeTime += end - countedUntil;
 			}
-			lastActivityTime = now;
 		}
+		countedUntil = now;
 	}
 
 	function markActive() {
-		var now = Date.now();
-		if (!isActive) {
-			isActive = true;
-			lastActivityTime = now;
-		} else {
-			updateActiveTime();
-		}
-		clearTimeout(inactivityTimer);
-		inactivityTimer = setTimeout(markInactive, INACTIVITY_THRESHOLD);
-	}
-
-	function markInactive() {
-		if (isActive) {
-			updateActiveTime();
-			isActive = false;
-		}
+		updateActiveTime();
+		lastActivityTime = Date.now();
 	}
 
 	// --- pageview lifecycle ---
@@ -240,7 +217,7 @@
 		currentPath = newPath;
 		activeTime = 0;
 		lastActivityTime = Date.now();
-		isActive = true;
+		countedUntil = Date.now();
 		pageLeft = false;
 
 		// let location.href settle before reading it again for the new pageview
@@ -273,27 +250,17 @@
 	});
 
 	document.addEventListener("visibilitychange", function () {
-		if (document.visibilityState === "hidden") {
-			markInactive();
-		} else {
-			// Coming back from a hidden tab is a fresh start, not a
-			// continuation — time spent on another tab must never be
-			// credited to this page. markActive()'s "already active"
-			// branch calls updateActiveTime(), which would otherwise
-			// credit the gap since lastActivityTime was last set
-			// (i.e. before the tab was switched away), even capped at
-			// ACTIVITY_GAP_CAP. Forcing isActive false first makes
-			// markActive() take its "starting fresh" branch instead,
-			// which resets lastActivityTime without crediting anything.
-			isActive = false;
-			markActive();
+		// The state has already changed when this fires, so settle the
+		// time with the old value of visible first.
+		updateActiveTime();
+		visible = document.visibilityState === "visible";
+		if (visible) {
+			lastActivityTime = Date.now();
 		}
 	});
 
 	window.addEventListener("beforeunload", handlePageLeave, { capture: true });
 	window.addEventListener("pagehide", handlePageLeave, { passive: true });
-
-	inactivityTimer = setTimeout(markInactive, INACTIVITY_THRESHOLD);
 
 	// SPA route changes: patch pushState/replaceState since browsers fire
 	// no native event for them, plus popstate for back/forward.
