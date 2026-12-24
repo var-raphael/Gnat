@@ -21,6 +21,7 @@ type LiveVisitorPoint struct {
 }
 
 type liveEventRow struct {
+	EventName  string
 	DistinctID string
 	Country    string
 	DeviceType string
@@ -75,7 +76,7 @@ func GetLiveVisitors(db *gorm.DB) ([]LiveVisitorPoint, error) {
 
 	var rows []liveEventRow
 	err := db.Table("events").
-		Select("distinct_id, country, device_type, browser, timestamp").
+		Select("distinct_id, event_name, country, device_type, browser, timestamp").
 		Where("timestamp BETWEEN ? AND ?", lookback, now).
 		Order("distinct_id, timestamp").
 		Scan(&rows).Error
@@ -101,6 +102,11 @@ func GetLiveVisitors(db *gorm.DB) ([]LiveVisitorPoint, error) {
 		if now.Sub(latest.Timestamp) > liveWindow {
 			continue
 		}
+		// The page told us it was closed and nothing followed.
+		// (Moving to another page sends a new pageview right after.)
+		if hasLeft(events) {
+			continue
+		}
 
 		// activeStart walks back through consecutive events as long as
 		// each gap is within liveWindow (5 min) — i.e. no missed
@@ -123,6 +129,13 @@ func GetLiveVisitors(db *gorm.DB) ([]LiveVisitorPoint, error) {
 			activeStart = events[i-1].Timestamp
 		}
 
+		// Count up to now only while the next heartbeat isn't overdue;
+		// after that, stop at the last thing actually heard from them.
+		seenUntil := now
+		if now.Sub(latest.Timestamp) > heartbeatGrace {
+			seenUntil = latest.Timestamp
+		}
+
 		results = append(results, LiveVisitorPoint{
 			ID:            shortID(distinctID),
 			Page:          lastPathByVisitor[distinctID],
@@ -130,13 +143,28 @@ func GetLiveVisitors(db *gorm.DB) ([]LiveVisitorPoint, error) {
 			CountryName:   latest.Country,
 			Device:        latest.DeviceType,
 			Browser:       latest.Browser,
-			ActiveSeconds: int64(now.Sub(activeStart).Seconds()),
+			ActiveSeconds: int64(seenUntil.Sub(activeStart).Seconds()),
 		})
 	}
 
 	sort.Slice(results, func(i, j int) bool { return results[i].ActiveSeconds > results[j].ActiveSeconds })
 
 	return results, nil
+}
+
+// heartbeatGrace is the tracker's 30s heartbeat plus a little slack.
+const heartbeatGrace = 35 * time.Second
+
+// hasLeft reports whether a visitor's newest event is a leave signal.
+// events must be sorted oldest first and not be empty.
+func hasLeft(events []liveEventRow) bool {
+	newest := events[len(events)-1].Timestamp
+	for i := len(events) - 1; i >= 0 && events[i].Timestamp.Equal(newest); i-- {
+		if events[i].EventName != "pageview_end" {
+			return false
+		}
+	}
+	return true
 }
 
 func extractLastPaths(db *gorm.DB, from, to time.Time) (map[string]string, error) {
