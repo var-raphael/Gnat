@@ -2116,7 +2116,7 @@ and top referrers for the last 7 days."`,
 		restoreFiltersFromURL() {
 			const params = new URLSearchParams(location.hash.replace(/^#/, ""));
 			const restored = {};
-			for (const dim of ["path", "country", "referrer", "device", "browser", "os", "event"]) {
+			for (const dim of ["path", "country", "referrer", "device", "browser", "os", "event", "outbound"]) {
 				const values = params.getAll(dim).filter(Boolean);
 				if (values.length) restored[dim] = values;
 			}
@@ -2134,6 +2134,7 @@ and top referrers for the last 7 days."`,
 				{ dim: "browser", label: "Browser", hint: "Chrome, Safari…", icon: "fa-solid fa-window-maximize", color: "#22d3ee" },
 				{ dim: "os", label: "OS", hint: "Android, iOS, Windows…", icon: "fa-solid fa-microchip", color: "#facc15" },
 				{ dim: "event", label: "Custom event", hint: "Visitors who did something", icon: "fa-solid fa-bolt", color: "#f472b6" },
+				{ dim: "outbound", label: "Outbound link", hint: "Visitors who clicked a link", icon: "fa-solid fa-arrow-up-right-from-square", color: "#4ade80" },
 				{ dim: "bot", label: "Bots & AI", hint: "Crawlers and AI assistants", icon: "fa-solid fa-robot", color: "#a78bfa", wide: true },
 			].map((d) => ({ ...d, active: this.pickedValues(d.dim).length }));
 		},
@@ -2224,6 +2225,8 @@ and top referrers for the last 7 days."`,
 					return from(this.os, "name", "name");
 				case "event":
 					return from(this.customEvents, "label", "label");
+				case "outbound":
+					return from(this.outbound, "url", "url").map((o) => ({ ...o, label: this.detailFilterLabel("outbound", o.value) }));
 			}
 			return [];
 		},
@@ -2310,6 +2313,7 @@ and top referrers for the last 7 days."`,
 				const info = this.countryInfo[value];
 				return (info && info.name) || value;
 			}
+			if (dim === "outbound") return value.replace(/^https?:\/\//, "");
 			return value;
 		},
 
@@ -2323,6 +2327,7 @@ and top referrers for the last 7 days."`,
 					browser: "Browser",
 					os: "OS",
 					event: "Event",
+					outbound: "Outbound link",
 					bot: "Bots & AI",
 				}[dim] || dim
 			);

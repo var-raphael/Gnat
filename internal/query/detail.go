@@ -35,11 +35,13 @@ type DetailFilters struct {
 	OS       []string `json:"os,omitempty"`
 	// Event narrows to visitors who fired any of these custom events.
 	Event []string `json:"event,omitempty"`
+	// Outbound narrows to visitors who clicked any of these outbound links.
+	Outbound []string `json:"outbound,omitempty"`
 }
 
 func (f DetailFilters) any() bool {
 	return len(f.Path) > 0 || len(f.Country) > 0 || len(f.Referrer) > 0 ||
-		len(f.Device) > 0 || len(f.Browser) > 0 || len(f.OS) > 0 || len(f.Event) > 0
+		len(f.Device) > 0 || len(f.Browser) > 0 || len(f.OS) > 0 || len(f.Event) > 0 || len(f.Outbound) > 0
 }
 
 const maxFilterValues = 50
@@ -85,6 +87,7 @@ func (f DetailFilters) Cleaned() DetailFilters {
 		Browser:  cleanValues(f.Browser),
 		OS:       cleanValues(f.OS),
 		Event:    cleanValues(f.Event),
+		Outbound: cleanValues(f.Outbound),
 	}
 }
 
@@ -184,6 +187,7 @@ func DetailHandler(db *gorm.DB) http.HandlerFunc {
 			Browser:  cleanValues(q["browser"]),
 			OS:       cleanValues(q["os"]),
 			Event:    cleanValues(q["event"]),
+			Outbound: cleanValues(q["outbound"]),
 		}
 
 		result, err := GetDetail(db, from, to, f)
@@ -359,6 +363,25 @@ func GetDetail(db *gorm.DB, from, to time.Time, f DetailFilters) (Detail, error)
 		ends[key] = append(ends[key], rec)
 	}
 
+	// Visitors who clicked one of the requested outbound links.
+	var clickVisitors map[string]struct{}
+	if len(f.Outbound) > 0 {
+		var clickRows []detailEventRow
+		err = applyColumnFiltersNoPath(db.Table("events"), f).
+			Select("distinct_id, timestamp, properties").
+			Where("event_name = ? AND timestamp BETWEEN ? AND ?", "outbound_click", from, to).
+			Scan(&clickRows).Error
+		if err != nil {
+			return detail, err
+		}
+		clickVisitors = make(map[string]struct{})
+		for _, r := range clickRows {
+			if eventMatchesPath(r.Properties, f.Path) && eventMatchesURL(r.Properties, f.Outbound) {
+				clickVisitors[r.DistinctID] = struct{}{}
+			}
+		}
+	}
+
 	// Visitors who fired the requested custom event, scoped by the
 	// same column filters (and by path, when the event carries one).
 	var eventVisitors map[string]struct{}
@@ -444,6 +467,11 @@ func GetDetail(db *gorm.DB, from, to time.Time, f DetailFilters) (Detail, error)
 		}
 		if eventVisitors != nil {
 			if _, ok := eventVisitors[pv.DistinctID]; !ok {
+				continue
+			}
+		}
+		if clickVisitors != nil {
+			if _, ok := clickVisitors[pv.DistinctID]; !ok {
 				continue
 			}
 		}
@@ -650,4 +678,18 @@ func detailCustomEvents(db *gorm.DB, from, to time.Time, f DetailFilters, scope 
 		return out[i].Name < out[j].Name
 	})
 	return out, total, nil
+}
+
+// eventMatchesURL reports whether an outbound click went to one of the
+// wanted links. The scheme is optional and a trailing * matches a prefix,
+// so "github.com/*" means any GitHub link.
+func eventMatchesURL(properties string, wanted []string) bool {
+	var p struct {
+		URL string `json:"url"`
+	}
+	if json.Unmarshal([]byte(properties), &p) != nil || p.URL == "" {
+		return false
+	}
+	_, bare, _ := strings.Cut(p.URL, "://")
+	return pathMatches(wanted, p.URL) || (bare != "" && pathMatches(wanted, bare))
 }

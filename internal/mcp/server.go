@@ -83,7 +83,7 @@ func NewServer(db *gorm.DB, defaultSlowMS int64) *sdk.Server {
 	sdk.AddTool(server, &sdk.Tool{
 		Name: "get_filtered_stats",
 		Description: "Visitor traffic narrowed by any mix of page, country, " +
-			"referrer, device, browser, OS and custom event. Use for questions " +
+			"referrer, device, browser, OS, custom event and outbound link. Use for questions " +
 			"such as 'how many visitors from Nigeria read the blog'.",
 	}, getFilteredStats(db))
 

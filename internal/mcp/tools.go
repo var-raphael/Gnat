@@ -309,6 +309,7 @@ type filteredStatsInput struct {
 	Browser       []string `json:"browser,omitempty" jsonschema:"browser names, e.g. Chrome"`
 	OS            []string `json:"os,omitempty" jsonschema:"operating system names, e.g. Android"`
 	Event         []string `json:"event,omitempty" jsonschema:"only visitors who fired any of these custom events"`
+	Outbound      []string `json:"outbound,omitempty" jsonschema:"only visitors who clicked any of these outbound links, e.g. https://github.com/*"`
 	IncludeVisits bool     `json:"include_visits,omitempty" jsonschema:"also return individual visits, up to 200"`
 }
 
@@ -330,6 +331,7 @@ func getFilteredStats(db *gorm.DB) sdk.ToolHandlerFor[filteredStatsInput, query.
 			Browser:  in.Browser,
 			OS:       in.OS,
 			Event:    in.Event,
+			Outbound: in.Outbound,
 		}.Cleaned())
 		if err != nil {
 			return nil, query.Detail{}, err
