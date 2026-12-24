@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 
@@ -158,7 +160,7 @@ func main() {
 	mux.HandleFunc("GET /share/{token}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		serveEmbedded(w, r, "templates/dashboard.html")
+		serveDashboard(w, r)
 	})
 	mux.HandleFunc("/api/funnels", dashAuth.RequireSession(query.FunnelDefsHandler(db)))
 	mux.HandleFunc("/api/funnels/{id}", dashAuth.RequireSession(query.FunnelDefHandler(db)))
@@ -180,12 +182,15 @@ func main() {
 	// the binary is launched from.
 	mux.HandleFunc("/tracker.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript")
+		// Sites embed this URL themselves, so it can't carry a version:
+		// make browsers check back instead.
+		w.Header().Set("Cache-Control", "no-cache")
 		serveEmbedded(w, r, "static/tracker.js")
 	})
 
 	mux.HandleFunc("/dashboard", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		serveEmbedded(w, r, "templates/dashboard.html")
+		serveDashboard(w, r)
 	})
 	mux.HandleFunc("/dashboard.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css")
@@ -210,6 +215,24 @@ func main() {
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
+}
+
+// serveDashboard writes the dashboard page with a fresh query string on
+// its own scripts and stylesheet, so a browser never runs old ones
+// against a new binary.
+func serveDashboard(w http.ResponseWriter, r *http.Request) {
+	data, err := web.Files.ReadFile("templates/dashboard.html")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	v := "?v=" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	w.Header().Set("Cache-Control", "no-store")
+	strings.NewReplacer(
+		`"/dashboard.css"`, `"/dashboard.css`+v+`"`,
+		`"/dashboard.js"`, `"/dashboard.js`+v+`"`,
+		`"/alpine.min.js"`, `"/alpine.min.js`+v+`"`,
+	).WriteString(w, string(data))
 }
 
 // serveEmbedded writes a file from the embedded web.Files filesystem
