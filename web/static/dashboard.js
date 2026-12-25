@@ -130,6 +130,8 @@ function gnatDashboard() {
 
 		// export
 		exportFormat: "csv", // "csv" | "json" | "jsonl"
+		exporting: false,
+		exportExtra: null, // data fetched just for the export
 
 		// mcp
 		mcpCopied: "", // "" | "config" | "url" | "query" — which block was just copied
@@ -1388,6 +1390,63 @@ function gnatDashboard() {
 		// rows[] } — rows are always arrays, even for single-object
 		// sections like `stats`, so every downstream formatter
 		// (toCSV/toJSONL) can treat all sections uniformly.
+		// Sections for data the dashboard only loads on demand (bots,
+		// health) or only holds while a filter is on.
+		buildExtraExportSections({ bots, health, detail }) {
+			const b = bots || {};
+			const h = health || {};
+			const sections = {
+				outbound_links: (this.outbound || []).map((r) => ({ url: r.url, clicks: r.count, visitors: r.visitors })),
+				bot_summary: bots ? [{
+					total_hits: b.total_hits,
+					ai_hits: b.ai_hits,
+					identified_bots: b.identified_bots,
+					total_visitors: b.total_visitors,
+					suspected_visitors: b.suspected_visitors,
+					suspected_pct: b.suspected_pct,
+				}] : [],
+				bot_classes: b.classes || [],
+				bots: b.agents || [],
+				bot_pages: b.paths || [],
+				bot_countries: b.countries || [],
+				bots_over_time: b.timeline || [],
+				recent_bot_hits: b.recent || [], // the latest 50
+				suspected_visitors: (b.suspected || []).map((v) => ({ ...v, reasons: (v.reasons || []).join("; ") })),
+				suspected_countries: b.suspected_countries || [],
+				page_speed: health ? [{
+					loads: h.loads,
+					avg_ms: h.avg_ms,
+					p75_ms: h.p75_ms,
+					slow_loads: h.slow_loads,
+					slow_pct: h.slow_pct,
+					slow_threshold_ms: h.slow_threshold_ms,
+				}] : [],
+				slow_pages: h.slow_pages || [],
+				not_found_pages: h.not_found_pages || [],
+			};
+			if (detail) {
+				Object.assign(sections, {
+					filtered_summary: [{
+						filters: this.detailFilterEntries().map((e) => `${this.detailDimLabel(e.dim)}: ${e.label}`).join("; "),
+						visitors: detail.visitors,
+						views: detail.views,
+						avg_seconds: detail.avg_seconds,
+						events: detail.event_count,
+					}],
+					filtered_over_time: detail.timeline || [],
+					filtered_pages: detail.pages || [],
+					filtered_countries: detail.countries || [],
+					filtered_referrers: detail.referrers || [],
+					filtered_devices: detail.devices || [],
+					filtered_browsers: detail.browsers || [],
+					filtered_os: detail.os || [],
+					filtered_events: detail.events || [],
+					filtered_visits: detail.visits || [], // the latest 200
+				});
+			}
+			return sections;
+		},
+
 		buildExportSections() {
 			const sections = {
 				stats: this.stats ? [this.flattenStatsForExport(this.stats)] : [],
@@ -1408,6 +1467,7 @@ function gnatDashboard() {
 					(f.steps || []).map((s) => ({ funnel_id: f.id, funnel_name: f.name, ...s }))
 				),
 				retention: this.retention?.points || [],
+				...this.buildExtraExportSections(this.exportExtra || {}),
 			};
 
 			return sections;
@@ -1490,8 +1550,28 @@ function gnatDashboard() {
 			}
 		},
 
-		downloadExport() {
-			if (!this.stats && this.countries.length === 0 && this.topPages.length === 0) return;
+		async downloadExport() {
+			if (this.exporting) return;
+			this.exporting = true;
+			const range = this.dateRangeParams();
+			const slow = this.slowSeconds !== null ? `&slow=${this.slowSeconds}` : "";
+			const filtered = this.hasFilters;
+			const filters = new URLSearchParams();
+			for (const [dim, values] of Object.entries(this.detailFilters)) {
+				for (const v of values) filters.append(dim, v);
+			}
+			const [bots, health, detail] = await Promise.all([
+				this.fetchJSON(`/api/stats/bots?${range}`),
+				this.fetchJSON(`/api/stats/health?${range}${slow}`),
+				filtered ? this.fetchJSON(`/api/stats/detail?${filters}&${range}`) : null,
+			]);
+			this.exporting = false;
+			// better no file than one that silently lacks sections
+			if (!bots || !health || (filtered && !detail)) {
+				alert("Couldn't load everything for the export. Try again.");
+				return;
+			}
+			this.exportExtra = { bots, health, detail };
 
 			const builders = { csv: this.buildExportCSV, json: this.buildExportJSON, jsonl: this.buildExportJSONL };
 			const mime = { csv: "text/csv", json: "application/json", jsonl: "application/x-ndjson" };
